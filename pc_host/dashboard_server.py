@@ -638,6 +638,12 @@ class TelemetryWebSocketHandler(tornado.websocket.WebSocketHandler):
         self.ctx.ws_clients.discard(self)
 
 
+class NoCacheStaticFileHandler(tornado.web.StaticFileHandler):
+    def set_extra_headers(self, path: str) -> None:
+        self.set_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.set_header("Pragma", "no-cache")
+
+
 def create_dashboard_app(ctx: DashboardContext) -> tornado.web.Application:
     """Create the Tornado web.Application serving the PhonePad PC dashboard."""
     os.makedirs(ctx.static_dir, exist_ok=True)
@@ -657,7 +663,7 @@ def create_dashboard_app(ctx: DashboardContext) -> tornado.web.Application:
             (r"/ws", TelemetryWebSocketHandler, {"ctx": ctx}),
             (
                 r"/static/(.*)",
-                tornado.web.StaticFileHandler,
+                NoCacheStaticFileHandler,
                 {"path": ctx.static_dir},
             ),
         ]

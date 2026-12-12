@@ -898,18 +898,19 @@ class CustomLayoutTouchView(context: Context) : View(context) {
     }
 
     /**
-     * Vertical analog tension meter (0..255):
-     * - Snappy tap in the lower 70% = instant 255 full pull.
-     * - Touching top 30% OR dragging vertically smoothly feathers 25..255!
+     * Direct proportional vertical analog tension meter (0..255):
+     * - Top edge = light pull (~10%), center 50% detent = exact 50% half-pull (128),
+     *   bottom 14% = full 100% pull (255).
+     * - Both direct tapping at any height AND vertical sliding modulate analog smoothly.
      */
     private fun computeTriggerAnalog(rect: RectF, y: Float, draggedVertically: Boolean): Int {
+        @Suppress("UNUSED_VARIABLE")
+        val unused = draggedVertically
         val h = rect.height().coerceAtLeast(1f)
         val frac = ((y - rect.top) / h).coerceIn(0f, 1f)
-        if (!draggedVertically && frac >= 0.30f) {
-            return 255
-        }
-        val norm = (frac / 0.80f).coerceIn(0.10f, 1.0f)
-        return (norm * 255f).roundToInt().coerceIn(25, 255)
+        if (frac >= 0.86f) return 255
+        val norm = ((frac - 0.06f) / 0.80f).coerceIn(0.08f, 1.0f)
+        return (norm * 255f).roundToInt().coerceIn(20, 255)
     }
 
     private fun angleToDpadHat(dx: Float, dy: Float): Int {
@@ -1096,26 +1097,29 @@ class CustomLayoutTouchView(context: Context) : View(context) {
         val innerR = (cr - dp(2f)).coerceAtLeast(dp(3f))
         canvas.drawRoundRect(tmpRect, innerR, innerR, paintCharcoal)
 
-        // Signal Vermilion vertical analog tension fill bar (rises from bottom)
+        // Signal Vermilion vertical analog tension fill bar (fills downward from top to match pull direction)
         val frac = (ctrl.analogValue / 255f).coerceIn(0f, 1f)
         if (frac > 0.01f) {
-            val fillTop = tmpRect.bottom - tmpRect.height() * frac
+            val fillBottom = tmpRect.top + tmpRect.height() * frac
             paintDynamicFill.color = Color.argb(
-                if (ctrl.pressed) 190 else 110,
+                if (ctrl.pressed) 195 else 110,
                 Color.red(ctrl.accentColor),
                 Color.green(ctrl.accentColor),
                 Color.blue(ctrl.accentColor),
             )
-            tmpRect.set(rect.left + dp(2f), fillTop, rect.right - dp(2f), rect.bottom - dp(2f))
+            tmpRect.set(rect.left + dp(2f), rect.top + dp(2f), rect.right - dp(2f), fillBottom)
             canvas.drawRoundRect(tmpRect, innerR, innerR, paintDynamicFill)
         }
 
-        // Calibration notch ticks along inner right edge
-        val tickX1 = rect.right - dp(7f)
-        val tickX2 = rect.right - dp(3f)
-        for (step in 1..3) {
+        // Calibration notch ticks: prominent 50% halfway detent across left & right + 25%/75% minor ticks
+        val halfY = rect.top + rect.height() * 0.50f
+        paintDynamicStroke.color = Color.argb(120, 234, 236, 239)
+        paintDynamicStroke.strokeWidth = dp(1.2f)
+        canvas.drawLine(rect.left + dp(4f), halfY, rect.left + dp(12f), halfY, paintDynamicStroke)
+        canvas.drawLine(rect.right - dp(12f), halfY, rect.right - dp(4f), halfY, paintDynamicStroke)
+        for (step in intArrayOf(1, 3)) {
             val ty = rect.top + rect.height() * (step / 4f)
-            canvas.drawLine(tickX1, ty, tickX2, ty, paintHairline)
+            canvas.drawLine(rect.right - dp(7f), ty, rect.right - dp(3f), ty, paintHairline)
         }
 
         // Outer border + specular top edge
@@ -1124,11 +1128,21 @@ class CustomLayoutTouchView(context: Context) : View(context) {
         canvas.drawRoundRect(rect, cr, cr, paintDynamicStroke)
         canvas.drawLine(rect.left + cr, rect.top + dp(1.2f), rect.right - cr, rect.top + dp(1.2f), paintSpecular)
 
-        // Centered monospace label
+        // Centered monospace label + live analog percentage when pressed
         paintLabel.textSize = ctrl.labelTextSize
         paintLabel.color = if (ctrl.pressed) COLOR_TEXT_PRIMARY else COLOR_TEXT_SECONDARY
-        val baselineY = rect.centerY() - (paintLabel.descent() + paintLabel.ascent()) * 0.5f
-        canvas.drawText(ctrl.displayLabel, rect.centerX(), baselineY, paintLabel)
+        val labelY = if (ctrl.pressed && rect.height() >= dp(52f)) {
+            rect.centerY() - dp(4f)
+        } else {
+            rect.centerY() - (paintLabel.descent() + paintLabel.ascent()) * 0.5f
+        }
+        canvas.drawText(ctrl.displayLabel, rect.centerX(), labelY, paintLabel)
+        if (ctrl.pressed && rect.height() >= dp(52f)) {
+            val pct = (ctrl.analogValue * 100 / 255).coerceIn(0, 100)
+            paintEngraved.color = COLOR_TEXT_PRIMARY
+            paintEngraved.textSize = dp(9.5f)
+            canvas.drawText("$pct%", rect.centerX(), rect.centerY() + dp(11f), paintEngraved)
+        }
     }
 
     private fun drawTouchpad(canvas: Canvas, ctrl: CompiledControl) {
