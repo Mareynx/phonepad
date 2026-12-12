@@ -154,7 +154,6 @@ fun ControllerScreen(
                 factory = { ctx ->
                     CustomLayoutTouchView(ctx).apply {
                         analogDeadzone = settings.analogDeadzone
-                        invertTriggerSlider = settings.invertTriggerSlider
                         layoutSpec = activeSyncedLayout
                         setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
                         this.onInputChanged = onInputChanged
@@ -163,7 +162,6 @@ fun ControllerScreen(
                 },
                 update = { view ->
                     view.analogDeadzone = settings.analogDeadzone
-                    view.invertTriggerSlider = settings.invertTriggerSlider
                     view.layoutSpec = activeSyncedLayout
                     view.setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
                     view.onInputChanged = onInputChanged
@@ -212,7 +210,6 @@ fun ControllerScreen(
                 factory = { ctx ->
                     GamepadTouchView(ctx).apply {
                         analogDeadzone = settings.analogDeadzone
-                        invertTriggerSlider = settings.invertTriggerSlider
                         setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
                         listener = object : GamepadTouchView.Listener {
                             override fun onInputChanged(
@@ -250,7 +247,6 @@ fun ControllerScreen(
                 },
                 update = { view ->
                     view.analogDeadzone = settings.analogDeadzone
-                    view.invertTriggerSlider = settings.invertTriggerSlider
                     view.setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
                 },
             )

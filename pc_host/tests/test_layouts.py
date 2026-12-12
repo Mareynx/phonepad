@@ -646,3 +646,58 @@ def test_tornado_layout_endpoints_ws_and_live_disk_hot_reload():
         sm.close_all()
         mgr.close()
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+def test_trigger_independent_invert_axis_and_invert_fill_roundtrip():
+    tmpdir = tempfile.mkdtemp(prefix="phonepad_trig_invert_")
+    try:
+        store = LayoutStore(tmpdir)
+        saved = store.save_from_dict(
+            {
+                "id": "split_triggers",
+                "name": "Split Triggers",
+                "orientation": "landscape",
+                "imu_profile": "ds4_landscape",
+                "controls": [
+                    {
+                        "id": "l2",
+                        "type": "trigger",
+                        "binding": "l2",
+                        "label": "L2",
+                        "x": 0.1,
+                        "y": 0.2,
+                        "size": 0.14,
+                        "height": 0.28,
+                        "invert_axis": True,
+                        "invert_fill": False,
+                    },
+                    {
+                        "id": "r2",
+                        "type": "trigger",
+                        "binding": "r2",
+                        "label": "R2",
+                        "x": 0.9,
+                        "y": 0.2,
+                        "size": 0.14,
+                        "height": 0.28,
+                        "invert_axis": False,
+                        "invert_fill": True,
+                    },
+                ],
+            },
+            activate=True,
+        )
+        ctrls = saved["controls"]
+        assert ctrls[0]["invert_axis"] is True
+        assert ctrls[0]["invert_fill"] is False
+        assert ctrls[1]["invert_axis"] is False
+        assert ctrls[1]["invert_fill"] is True
+
+        # Reload from YAML text on disk and confirm exact independent flags survive
+        reloaded = LayoutStore(tmpdir).get_layout("split_triggers")
+        assert reloaded["controls"][0]["invert_axis"] is True
+        assert reloaded["controls"][0]["invert_fill"] is False
+        assert reloaded["controls"][1]["invert_axis"] is False
+        assert reloaded["controls"][1]["invert_fill"] is True
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)

@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PhonePad // PP-DS4 Hardware Telemetry Console</title>
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
-  <script src="/static/app.js?v=2" defer></script>
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <script src="/static/app.js?v=3" defer></script>
 </head>
 <body>
   <div class="chassis-shell">
@@ -1111,6 +1111,24 @@
                   <span id="insp-height-val" class="mono-val slider-num">0.14</span>
                 </div>
                 <input id="insp-height" class="machined-range" type="range" min="0.04" max="0.85" step="0.01" value="0.14" />
+              </div>
+            </div>
+
+            <div id="insp-trigger-group" class="insp-trigger-group" hidden>
+              <div class="insp-divider"></div>
+              <div class="insp-field">
+                <span class="engraved-key">SLIDER INPUT DIRECTION</span>
+                <div class="segmented-tabs insp-seg-full" role="group" aria-label="Slider Input Direction">
+                  <button id="insp-axis-normal" class="seg-tab active" type="button">PULL ↓</button>
+                  <button id="insp-axis-invert" class="seg-tab" type="button">PUSH ↑</button>
+                </div>
+              </div>
+              <div class="insp-field">
+                <span class="engraved-key">METER FILL DIRECTION</span>
+                <div class="segmented-tabs insp-seg-full" role="group" aria-label="Meter Fill Direction">
+                  <button id="insp-fill-down" class="seg-tab active" type="button">TOP ↓</button>
+                  <button id="insp-fill-up" class="seg-tab" type="button">BOTTOM ↑</button>
+                </div>
               </div>
             </div>
 

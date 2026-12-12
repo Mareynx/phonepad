@@ -61,14 +61,6 @@ class CustomLayoutTouchView(context: Context) : View(context) {
     @Volatile
     var analogDeadzone: Float = 0.06f
 
-    var invertTriggerSlider: Boolean = false
-        set(value) {
-            if (field != value) {
-                field = value
-                invalidate()
-            }
-        }
-
     var layoutSpec: SyncedLayoutSpec? = null
         set(value) {
             if (field == value) return
@@ -781,7 +773,7 @@ class CustomLayoutTouchView(context: Context) : View(context) {
                 }
 
                 ControlKind.TRIGGER -> {
-                    val analog = computeTriggerAnalog(ctrl.rect, t.y, t.draggedVertically)
+                    val analog = computeTriggerAnalog(ctrl.rect, t.y, ctrl.spec.invertAxis)
                     if (analog > ctrl.analogValue) ctrl.analogValue = analog
                     when (ctrl.binding) {
                         BindingKind.L2 -> {
@@ -906,16 +898,15 @@ class CustomLayoutTouchView(context: Context) : View(context) {
     }
 
     /**
-     * Direct proportional vertical analog tension meter (0..255):
-     * - Normal (invertTriggerSlider = false): top = light pull, 50% detent = half-pull (128), bottom = 255.
-     * - Inverted (invertTriggerSlider = true): bottom = light pull, 50% detent = half-pull (128), top = 255.
+     * Direct proportional vertical analog tension meter (0..255), controlled per-trigger by
+     * [invertAxis] from the PC Layout Designer / YAML:
+     * - invertAxis = false: top = light pull, 50% detent = half-pull (128), bottom = 255.
+     * - invertAxis = true:  bottom = light pull, 50% detent = half-pull (128), top = 255.
      */
-    private fun computeTriggerAnalog(rect: RectF, y: Float, draggedVertically: Boolean): Int {
-        @Suppress("UNUSED_VARIABLE")
-        val unused = draggedVertically
+    private fun computeTriggerAnalog(rect: RectF, y: Float, invertAxis: Boolean): Int {
         val h = rect.height().coerceAtLeast(1f)
         val rawFrac = ((y - rect.top) / h).coerceIn(0f, 1f)
-        val frac = if (invertTriggerSlider) 1f - rawFrac else rawFrac
+        val frac = if (invertAxis) 1f - rawFrac else rawFrac
         if (frac >= 0.86f) return 255
         val norm = ((frac - 0.06f) / 0.80f).coerceIn(0.08f, 1.0f)
         return (norm * 255f).roundToInt().coerceIn(20, 255)
@@ -1105,7 +1096,7 @@ class CustomLayoutTouchView(context: Context) : View(context) {
         val innerR = (cr - dp(2f)).coerceAtLeast(dp(3f))
         canvas.drawRoundRect(tmpRect, innerR, innerR, paintCharcoal)
 
-        // Signal Vermilion vertical analog tension fill bar (follows pull direction)
+        // Signal Vermilion vertical analog tension fill bar (independently controlled by invertFill)
         val frac = (ctrl.analogValue / 255f).coerceIn(0f, 1f)
         if (frac > 0.01f) {
             paintDynamicFill.color = Color.argb(
@@ -1114,7 +1105,7 @@ class CustomLayoutTouchView(context: Context) : View(context) {
                 Color.green(ctrl.accentColor),
                 Color.blue(ctrl.accentColor),
             )
-            if (invertTriggerSlider) {
+            if (ctrl.spec.invertFill) {
                 val fillTop = tmpRect.bottom - tmpRect.height() * frac
                 tmpRect.set(rect.left + dp(2f), fillTop, rect.right - dp(2f), rect.bottom - dp(2f))
             } else {

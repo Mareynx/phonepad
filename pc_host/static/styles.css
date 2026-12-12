@@ -2623,21 +2623,58 @@ code {
   position: absolute;
   left: 4px;
   right: 4px;
-  bottom: 4px;
-  height: 36%;
+  height: 44%;
   border-radius: 3px;
   background: var(--ctrl-accent-soft);
+}
+
+.trigger-bar-preview.fill-from-top {
+  top: 4px;
+  bottom: auto;
+  border-bottom: 2px solid var(--ctrl-accent);
+}
+
+.trigger-bar-preview.fill-from-bottom {
+  bottom: 4px;
+  top: auto;
   border-top: 2px solid var(--ctrl-accent);
 }
 
 .trigger-label-overlay {
   position: relative;
   z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
   color: var(--ctrl-ink);
+}
+
+.trigger-dir-tag {
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  color: var(--text-secondary);
+  opacity: 0.85;
+}
+
+.insp-trigger-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.insp-trigger-group[hidden] {
+  display: none !important;
+}
+
+.insp-seg-full {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
 
 /* Capacitive Touchpad WYSIWYG */

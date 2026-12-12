@@ -328,7 +328,14 @@ def validate_control(raw: Any, index: int = 0) -> Dict[str, Any]:
             )
         )
 
-    return {
+    raw_invert_axis = raw.get("invert_axis", False)
+    raw_invert_fill = raw.get("invert_fill", False)
+    if not isinstance(raw_invert_axis, bool):
+        raise ValueError("Control #{} 'invert_axis' must be a boolean".format(index))
+    if not isinstance(raw_invert_fill, bool):
+        raise ValueError("Control #{} 'invert_fill' must be a boolean".format(index))
+
+    out_ctrl = {
         "id": ctrl_id,
         "type": ctrl_type,
         "binding": binding,
@@ -341,6 +348,10 @@ def validate_control(raw: Any, index: int = 0) -> Dict[str, Any]:
         "shape": shape,
         "accent": raw_accent,
     }
+    if ctrl_type == "trigger" or raw_invert_axis or raw_invert_fill:
+        out_ctrl["invert_axis"] = raw_invert_axis
+        out_ctrl["invert_fill"] = raw_invert_fill
+    return out_ctrl
 
 
 def validate_layout(raw: Any, fallback_id: Optional[str] = None) -> Dict[str, Any]:

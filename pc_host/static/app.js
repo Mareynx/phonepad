@@ -273,6 +273,11 @@
     els.inspHeightGroup = byId('insp-height-group');
     els.inspHeight = byId('insp-height');
     els.inspHeightVal = byId('insp-height-val');
+    els.inspTriggerGroup = byId('insp-trigger-group');
+    els.inspAxisNormal = byId('insp-axis-normal');
+    els.inspAxisInvert = byId('insp-axis-invert');
+    els.inspFillDown = byId('insp-fill-down');
+    els.inspFillUp = byId('insp-fill-up');
     els.inspDupBtn = byId('insp-dup-btn');
     els.inspRemoveBtn = byId('insp-remove-btn');
 
@@ -1928,6 +1933,19 @@
       });
     });
 
+    const setTriggerFlag = (prop, value) => {
+      const ctrl = getSelectedControl();
+      if (!ctrl) return;
+      ctrl[prop] = Boolean(value);
+      markDesignerDirty();
+      renderDesignerInspector();
+      renderDesignerCanvas();
+    };
+    els.inspAxisNormal.addEventListener('click', () => setTriggerFlag('invert_axis', false));
+    els.inspAxisInvert.addEventListener('click', () => setTriggerFlag('invert_axis', true));
+    els.inspFillDown.addEventListener('click', () => setTriggerFlag('invert_fill', false));
+    els.inspFillUp.addEventListener('click', () => setTriggerFlag('invert_fill', true));
+
     const wireSlider = (inputEl, valEl, prop, min, max) => {
       inputEl.addEventListener('input', () => {
         const ctrl = getSelectedControl();
@@ -2611,6 +2629,17 @@
     els.inspHeight.value = ctrl.height.toFixed(2);
     els.inspHeightVal.textContent = ctrl.height.toFixed(2);
 
+    const isTrigger = ctrl.type === 'trigger';
+    els.inspTriggerGroup.hidden = !isTrigger;
+    if (isTrigger) {
+      const invAxis = Boolean(ctrl.invert_axis);
+      const invFill = Boolean(ctrl.invert_fill);
+      els.inspAxisNormal.classList.toggle('active', !invAxis);
+      els.inspAxisInvert.classList.toggle('active', invAxis);
+      els.inspFillDown.classList.toggle('active', !invFill);
+      els.inspFillUp.classList.toggle('active', invFill);
+    }
+
     updateStageCoordReadout();
   }
 
@@ -2743,11 +2772,19 @@
     }
 
     if (ctrl.type === 'trigger') {
+      const invAxis = Boolean(ctrl.invert_axis);
+      const invFill = Boolean(ctrl.invert_fill);
       const bar = document.createElement('div');
-      bar.className = 'trigger-bar-preview';
+      bar.className = 'trigger-bar-preview ' + (invFill ? 'fill-from-bottom' : 'fill-from-top');
       const lbl = document.createElement('span');
       lbl.className = 'trigger-label-overlay';
-      lbl.textContent = ctrl.label || ctrl.binding.toUpperCase();
+      const title = document.createElement('span');
+      title.textContent = ctrl.label || ctrl.binding.toUpperCase();
+      const dir = document.createElement('span');
+      dir.className = 'trigger-dir-tag';
+      dir.textContent = invAxis ? 'PUSH ↑' : 'PULL ↓';
+      lbl.appendChild(title);
+      lbl.appendChild(dir);
       body.appendChild(bar);
       body.appendChild(lbl);
       return;
@@ -2986,6 +3023,10 @@
         lines.push(`    height: ${fmtYamlNum(nc.height)}`);
         lines.push(`    shape: ${nc.shape}`);
         lines.push(`    accent: ${nc.accent}`);
+        if (nc.type === 'trigger' || nc.invert_axis || nc.invert_fill) {
+          lines.push(`    invert_axis: ${nc.invert_axis ? 'true' : 'false'}`);
+          lines.push(`    invert_fill: ${nc.invert_fill ? 'true' : 'false'}`);
+        }
       }
     }
     return lines.join('\n') + '\n';
@@ -3176,6 +3217,8 @@
       height,
       shape,
       accent: VALID_ACCENTS.includes(raw.accent) ? raw.accent : 'default',
+      invert_axis: Boolean(raw.invert_axis),
+      invert_fill: Boolean(raw.invert_fill),
     };
   }
 

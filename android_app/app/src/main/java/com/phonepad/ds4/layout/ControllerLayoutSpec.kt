@@ -19,6 +19,8 @@ data class SyncedControlSpec(
     val height: Float,      // rect/pill/trigger/touchpad: height fraction of H (ignored for circles)
     val shape: String,      // "cross" | "circle" | "rect" | "pill"
     val accent: String,     // "default" | "vermilion" | "mint" | "emerald" | "coral" | "cobalt" | "orchid"
+    val invertAxis: Boolean = false, // triggers: false = pull down (0->top, 100->bottom), true = push up
+    val invertFill: Boolean = false, // triggers: false = fill top-down, true = fill bottom-up
 )
 
 data class SyncedLayoutSpec(
@@ -180,6 +182,9 @@ object ControllerLayoutParser {
         val rawAccent = safeString(obj, "accent", "default").trim().lowercase(Locale.US)
         val accent = if (rawAccent in VALID_ACCENTS) rawAccent else "default"
 
+        val invertAxis = obj.optBoolean("invert_axis", false)
+        val invertFill = obj.optBoolean("invert_fill", false)
+
         return SyncedControlSpec(
             id = id,
             type = type,
@@ -192,6 +197,8 @@ object ControllerLayoutParser {
             height = height,
             shape = shape,
             accent = accent,
+            invertAxis = invertAxis,
+            invertFill = invertFill,
         )
     }
 

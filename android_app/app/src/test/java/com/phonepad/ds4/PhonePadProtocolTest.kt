@@ -580,4 +580,45 @@ class PhonePadProtocolTest {
         assertNull(parseActiveLayoutResponse("""{"rev": 2, "layout": {"id": "broken"}}"""))
         assertNull(parseActiveLayoutResponse("""{"rev": 2, "layout": "not_an_object"}"""))
     }
+
+    @Test
+    fun parseActiveLayoutResponse_parsesIndependentTriggerInvertAxisAndInvertFill() {
+        val json = """
+            {
+              "rev": 7,
+              "layout": {
+                "id": "custom_triggers",
+                "name": "Custom Triggers",
+                "orientation": "landscape",
+                "imu_profile": "ds4_landscape",
+                "controls": [
+                  {
+                    "id": "l2",
+                    "type": "trigger",
+                    "binding": "l2",
+                    "x": 0.1, "y": 0.2, "size": 0.14, "height": 0.3,
+                    "invert_axis": true,
+                    "invert_fill": false
+                  },
+                  {
+                    "id": "r2",
+                    "type": "trigger",
+                    "binding": "r2",
+                    "x": 0.9, "y": 0.2, "size": 0.14, "height": 0.3,
+                    "invert_axis": false,
+                    "invert_fill": true
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsed = parseActiveLayoutResponse(json)
+        assertNotNull(parsed)
+        val ctrls = parsed!!.second.controls
+        assertEquals(2, ctrls.size)
+        assertEquals(true, ctrls[0].invertAxis)
+        assertEquals(false, ctrls[0].invertFill)
+        assertEquals(false, ctrls[1].invertAxis)
+        assertEquals(true, ctrls[1].invertFill)
+    }
 }

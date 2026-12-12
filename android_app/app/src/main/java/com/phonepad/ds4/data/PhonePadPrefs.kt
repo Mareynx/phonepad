@@ -22,7 +22,6 @@ data class ControllerSettings(
     val invertGyroY: Boolean = false,
     val rumbleIntensity: Float = 0.85f,
     val analogDeadzone: Float = 0.06f,
-    val invertTriggerSlider: Boolean = false,
     val tactileClickEnabled: Boolean = true,
     val gyroBiasX: Float = 0f,
     val gyroBiasY: Float = 0f,
@@ -107,7 +106,6 @@ class PhonePadPrefs(context: Context) {
             invertGyroY = prefs.getBoolean(KEY_INVERT_Y, false),
             rumbleIntensity = prefs.getFloat(KEY_RUMBLE_INTENSITY, 0.85f).coerceIn(0f, 1f),
             analogDeadzone = prefs.getFloat(KEY_ANALOG_DEADZONE, 0.06f).coerceIn(0f, 0.25f),
-            invertTriggerSlider = prefs.getBoolean(KEY_INVERT_TRIGGER_SLIDER, false),
             tactileClickEnabled = prefs.getBoolean(KEY_TACTILE_CLICK, true),
             gyroBiasX = prefs.getFloat(KEY_BIAS_X, 0f),
             gyroBiasY = prefs.getFloat(KEY_BIAS_Y, 0f),
@@ -130,7 +128,6 @@ class PhonePadPrefs(context: Context) {
             .putBoolean(KEY_INVERT_Y, settings.invertGyroY)
             .putFloat(KEY_RUMBLE_INTENSITY, settings.rumbleIntensity.coerceIn(0f, 1f))
             .putFloat(KEY_ANALOG_DEADZONE, settings.analogDeadzone.coerceIn(0f, 0.25f))
-            .putBoolean(KEY_INVERT_TRIGGER_SLIDER, settings.invertTriggerSlider)
             .putBoolean(KEY_TACTILE_CLICK, settings.tactileClickEnabled)
             .putFloat(KEY_BIAS_X, settings.gyroBiasX)
             .putFloat(KEY_BIAS_Y, settings.gyroBiasY)
@@ -171,7 +168,6 @@ class PhonePadPrefs(context: Context) {
         private const val KEY_INVERT_Y = "invert_gyro_y"
         private const val KEY_RUMBLE_INTENSITY = "rumble_intensity"
         private const val KEY_ANALOG_DEADZONE = "analog_deadzone"
-        private const val KEY_INVERT_TRIGGER_SLIDER = "invert_trigger_slider"
         private const val KEY_TACTILE_CLICK = "tactile_click"
         private const val KEY_BIAS_X = "gyro_bias_x"
         private const val KEY_BIAS_Y = "gyro_bias_y"
