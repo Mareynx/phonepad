@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.phonepad.ds4.data.ControllerSettings
+import com.phonepad.ds4.layout.SyncedLayoutSpec
 import com.phonepad.ds4.sensors.CalibrationStatus
 import com.phonepad.ds4.sensors.ControllerLayout
 import com.phonepad.ds4.sensors.GyroMode
@@ -53,6 +54,8 @@ fun SettingsSheet(
     settings: ControllerSettings,
     calibrationStatus: CalibrationStatus,
     hasGyro: Boolean,
+    syncedLayout: SyncedLayoutSpec? = null,
+    syncedLayoutRev: Int = 0,
     onUpdateSettings: (ControllerSettings) -> Unit,
     onCalibrateGyro: () -> Unit,
     onTestRumble: () -> Unit,
@@ -132,6 +135,71 @@ fun SettingsSheet(
                 // --- CONTROLLER LAYOUT ---
                 SectionLabel("CONTROLLER UI LAYOUT (INTERNAL DS4)")
                 Spacer(Modifier.height(8.dp))
+
+                ToggleTile(
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "SYNC LAYOUT FROM PC HUB",
+                    checked = settings.syncLayoutFromPc,
+                    onCheckedChange = { onUpdateSettings(settings.copy(syncLayoutFromPc = it)) },
+                )
+
+                if (settings.syncLayoutFromPc) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(PhonePadColors.RecessedWell)
+                            .border(
+                                1.dp,
+                                if (syncedLayout != null) PhonePadColors.MintPhosphor.copy(alpha = 0.45f)
+                                else PhonePadColors.HairlineEngraving,
+                                RoundedCornerShape(8.dp),
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (syncedLayout != null) PhonePadColors.MintPhosphor
+                                    else PhonePadColors.TextEngraved,
+                                ),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (syncedLayout != null) {
+                                    "SYNCED · ${syncedLayout.name.uppercase(Locale.US)}"
+                                } else {
+                                    "AUTO-SYNC ARMED"
+                                },
+                                style = MonoTelemetryStyle.copy(
+                                    fontSize = 10.sp,
+                                    color = if (syncedLayout != null) PhonePadColors.MintPhosphor
+                                    else PhonePadColors.TextSecondary,
+                                ),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (syncedLayout != null) {
+                                    val orient = if (syncedLayout.isPortrait) "Portrait" else "Landscape"
+                                    val imu = if (syncedLayout.isWiiImuProfile) "Wii IMU" else "DS4 IMU"
+                                    "Rev #$syncedLayoutRev · $orient · $imu · ${syncedLayout.controls.size} controls"
+                                } else {
+                                    "Uses active YAML layout from PC Hub; falls back to local layout below when offline."
+                                },
+                                fontSize = 10.sp,
+                                lineHeight = 13.sp,
+                                color = PhonePadColors.TextSecondary,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

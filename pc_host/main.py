@@ -25,6 +25,7 @@ if not __package__:
     if _PARENT not in sys.path:
         sys.path.insert(0, _PARENT)
     from pc_host.dashboard_server import DashboardContext, DashboardServer, discover_local_ips
+    from pc_host.layout_store import LayoutStore
     from pc_host.protocol import (
         DEFAULT_DISCOVERY_PORT,
         DEFAULT_HTTP_PORT,
@@ -41,6 +42,7 @@ if not __package__:
     )
 else:
     from .dashboard_server import DashboardContext, DashboardServer, discover_local_ips
+    from .layout_store import LayoutStore
     from .protocol import (
         DEFAULT_DISCOVERY_PORT,
         DEFAULT_HTTP_PORT,
@@ -150,6 +152,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         max_slots=max_slots,
     )
 
+    layouts_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "layouts")
+    layout_store = LayoutStore(
+        layouts_dir=layouts_dir,
+        on_change=slot_manager.push_layout_update,
+    )
+    slot_manager.set_layout_rev_provider(layout_store.get_rev)
+
     udp_server = GamepadUDPServer(
         slot_manager=slot_manager,
         host="0.0.0.0",
@@ -168,6 +177,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         vigem_ready=vigem_ready,
         vigem_mode=vigem_mode,
         vigem_error=vigem_error,
+        layout_store=layout_store,
     )
     dashboard = DashboardServer(ctx=ctx, host="0.0.0.0", port=args.http_port)
 
@@ -193,6 +203,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     print("  Gamepad UDP   : {}:{}".format(selected_ip, udp_server.udp_port))
     print("  Discovery UDP : :{}".format(udp_server.discovery_port))
     print("  Dashboard URL : {}  (LAN: {})".format(dashboard_url, lan_url))
+    print("  Active Layout : {} (rev {})".format(layout_store.active_id, layout_store.rev))
+    print("  Layouts Dir   : {}".format(layouts_dir))
     print("  Pairing URI   : {}".format(pair_uri))
     print("  ----------------------------------------------------")
     print("  Press Ctrl+C to stop cleanly.")

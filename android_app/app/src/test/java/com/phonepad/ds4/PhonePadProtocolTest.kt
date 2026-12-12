@@ -1,5 +1,7 @@
 package com.phonepad.ds4
 
+import com.phonepad.ds4.layout.SyncedLayoutSpec
+import com.phonepad.ds4.layout.parseActiveLayoutResponse
 import com.phonepad.ds4.protocol.PhonePadProtocol
 import com.phonepad.ds4.sensors.ImuMath
 import com.phonepad.ds4.sensors.ZuptDriftTracker
@@ -336,5 +338,246 @@ class PhonePadProtocolTest {
         assertEquals(false, lockedDuringSwing)
         assertEquals(false, tracker.isLockedStill)
         assertEquals(biasBeforeSwing, bias[0], 1e-6f)
+    }
+
+    @Test
+    fun decodeFeedback_decodesLayoutRevByte11FullUnsignedRange() {
+        for (expectedRev in intArrayOf(0, 1, 42, 127, 128, 255)) {
+            val raw = ByteBuffer.allocate(PhonePadProtocol.FEEDBACK_PACKET_SIZE)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .apply {
+                    put(PhonePadProtocol.MAGIC_0)
+                    put(PhonePadProtocol.MAGIC_1)
+                    put(PhonePadProtocol.MSG_FEEDBACK)
+                    put(PhonePadProtocol.VERSION)
+                    put(1.toByte()) // slot_index
+                    put(120.toByte()) // large_motor
+                    put(80.toByte()) // small_motor
+                    put(239.toByte()) // led_r
+                    put(68.toByte()) // led_g
+                    put(68.toByte()) // led_b
+                    put(PhonePadProtocol.FEEDBACK_FLAG_PING_REPLY.toByte())
+                    put(expectedRev.toByte()) // byte 11 = layout_rev (u8)
+                    putInt(987654) // echo_time_us
+                    putInt(77) // server_seq
+                }.array()
+
+            val fb = PhonePadProtocol.decodeFeedback(raw)
+            assertNotNull(fb)
+            fb!!
+            assertEquals(1, fb.slotIndex)
+            assertEquals(expectedRev, fb.layoutRev)
+            assertTrue(fb.isPingReply)
+            assertEquals(987654L, fb.echoTimeUs)
+            assertEquals(77L, fb.serverSeq)
+        }
+    }
+
+    @Test
+    fun parseActiveLayoutResponse_parsesAllControlTypesAndMetadata() {
+        val json = """
+            {
+              "rev": 19,
+              "layout": {
+                "id": "wii_dolphin",
+                "name": "Wii Remote + Nunchuk",
+                "orientation": "portrait",
+                "imu_profile": "wii_portrait",
+                "description": "Portrait Wii Remote mapped to DS4",
+                "controls": [
+                  {
+                    "id": "dpad",
+                    "type": "dpad",
+                    "binding": "dpad",
+                    "label": "D-PAD",
+                    "glyph": "none",
+                    "x": 0.5,
+                    "y": 0.18,
+                    "size": 0.28,
+                    "height": 0.28,
+                    "shape": "cross",
+                    "accent": "default"
+                  },
+                  {
+                    "id": "btn_a",
+                    "type": "button",
+                    "binding": "cross",
+                    "label": "A",
+                    "glyph": "cross",
+                    "x": 0.5,
+                    "y": 0.38,
+                    "size": 0.22,
+                    "height": 0.22,
+                    "shape": "circle",
+                    "accent": "cobalt"
+                  },
+                  {
+                    "id": "btn_home",
+                    "type": "button",
+                    "binding": "ps",
+                    "label": "HOME",
+                    "glyph": "home",
+                    "x": 0.5,
+                    "y": 0.54,
+                    "size": 0.14,
+                    "height": 0.08,
+                    "shape": "pill",
+                    "accent": "mint"
+                  },
+                  {
+                    "id": "trig_r2",
+                    "type": "trigger",
+                    "binding": "r2",
+                    "label": "B",
+                    "glyph": "none",
+                    "x": 0.86,
+                    "y": 0.38,
+                    "size": 0.16,
+                    "height": 0.24,
+                    "shape": "rect",
+                    "accent": "vermilion"
+                  },
+                  {
+                    "id": "stick_l",
+                    "type": "stick",
+                    "binding": "left_stick",
+                    "label": "L",
+                    "glyph": "none",
+                    "x": 0.30,
+                    "y": 0.80,
+                    "size": 0.26,
+                    "height": 0.26,
+                    "shape": "circle",
+                    "accent": "emerald"
+                  },
+                  {
+                    "id": "pad",
+                    "type": "touchpad",
+                    "binding": "touchpad",
+                    "label": "TOUCH",
+                    "glyph": "none",
+                    "x": 0.72,
+                    "y": 0.80,
+                    "size": 0.34,
+                    "height": 0.18,
+                    "shape": "rect",
+                    "accent": "orchid"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = parseActiveLayoutResponse(json)
+        assertNotNull(parsed)
+        val (rev, layout) = parsed!!
+        assertEquals(19, rev)
+        assertEquals("wii_dolphin", layout.id)
+        assertEquals("Wii Remote + Nunchuk", layout.name)
+        assertEquals(SyncedLayoutSpec.ORIENTATION_PORTRAIT, layout.orientation)
+        assertEquals(SyncedLayoutSpec.IMU_WII_PORTRAIT, layout.imuProfile)
+        assertTrue(layout.isPortrait)
+        assertTrue(layout.isWiiImuProfile)
+        assertEquals("Portrait Wii Remote mapped to DS4", layout.description)
+        assertEquals(6, layout.controls.size)
+
+        val dpad = layout.controls[0]
+        assertEquals("dpad", dpad.type)
+        assertEquals("cross", dpad.shape)
+        assertEquals(0.5f, dpad.x, 1e-5f)
+        assertEquals(0.28f, dpad.size, 1e-5f)
+
+        val btnA = layout.controls[1]
+        assertEquals("button", btnA.type)
+        assertEquals("cross", btnA.binding)
+        assertEquals("cross", btnA.glyph)
+        assertEquals("cobalt", btnA.accent)
+
+        val btnHome = layout.controls[2]
+        assertEquals("ps", btnHome.binding)
+        assertEquals("home", btnHome.glyph)
+        assertEquals("pill", btnHome.shape)
+        assertEquals("mint", btnHome.accent)
+
+        val trig = layout.controls[3]
+        assertEquals("trigger", trig.type)
+        assertEquals("r2", trig.binding)
+        assertEquals(0.16f, trig.size, 1e-5f)
+        assertEquals(0.24f, trig.height, 1e-5f)
+
+        val stick = layout.controls[4]
+        assertEquals("stick", stick.type)
+        assertEquals("left_stick", stick.binding)
+        assertEquals("emerald", stick.accent)
+
+        val pad = layout.controls[5]
+        assertEquals("touchpad", pad.type)
+        assertEquals("touchpad", pad.binding)
+        assertEquals("orchid", pad.accent)
+    }
+
+    @Test
+    fun parseActiveLayoutResponse_clampsValuesAndAppliesDefaults() {
+        val json = """
+            {
+              "rev": 999,
+              "layout": {
+                "id": "",
+                "name": null,
+                "orientation": "upside_down",
+                "imu_profile": "unknown_imu",
+                "description": null,
+                "controls": [
+                  {
+                    "id": "",
+                    "type": "mystery_type",
+                    "binding": "invalid_binding",
+                    "glyph": "star",
+                    "x": -0.5,
+                    "y": 1.8,
+                    "size": 0.001,
+                    "height": 5.0,
+                    "shape": "hexagon",
+                    "accent": "neon_purple"
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = parseActiveLayoutResponse(json)
+        assertNotNull(parsed)
+        val (rev, layout) = parsed!!
+        assertEquals(255, rev)
+        assertEquals("custom", layout.id)
+        assertEquals("custom", layout.name)
+        assertEquals(SyncedLayoutSpec.ORIENTATION_LANDSCAPE, layout.orientation)
+        assertEquals(SyncedLayoutSpec.IMU_DS4_LANDSCAPE, layout.imuProfile)
+        assertFalse(layout.isPortrait)
+        assertFalse(layout.isWiiImuProfile)
+        assertEquals("", layout.description)
+        assertEquals(1, layout.controls.size)
+
+        val ctrl = layout.controls[0]
+        assertEquals("ctrl_0", ctrl.id)
+        assertEquals("button", ctrl.type)
+        assertEquals("cross", ctrl.binding)
+        assertEquals("none", ctrl.glyph)
+        assertEquals(0f, ctrl.x, 1e-5f)
+        assertEquals(1f, ctrl.y, 1e-5f)
+        assertEquals(0.04f, ctrl.size, 1e-5f)
+        assertEquals(1f, ctrl.height, 1e-5f)
+        assertEquals("circle", ctrl.shape)
+        assertEquals("default", ctrl.accent)
+    }
+
+    @Test
+    fun parseActiveLayoutResponse_rejectsInvalidJson() {
+        assertNull(parseActiveLayoutResponse(""))
+        assertNull(parseActiveLayoutResponse("not json"))
+        assertNull(parseActiveLayoutResponse("{}"))
+        assertNull(parseActiveLayoutResponse("""{"rev": 2}"""))
+        assertNull(parseActiveLayoutResponse("""{"rev": 2, "layout": {"id": "broken"}}"""))
+        assertNull(parseActiveLayoutResponse("""{"rev": 2, "layout": "not_an_object"}"""))
     }
 }

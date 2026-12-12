@@ -2,4 +2,5 @@ tornado>=6.2,<7.0
 vgamepad>=0.2.0
 qrcode>=7.3
 psutil>=5.9
+PyYAML>=6.0
 pytest>=7.0

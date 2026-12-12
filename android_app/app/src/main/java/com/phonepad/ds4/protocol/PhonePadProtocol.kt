@@ -145,6 +145,7 @@ object PhonePadProtocol {
         val ledG: Int,
         val ledB: Int,
         val flags: Int,
+        val layoutRev: Int = 0,
         val echoTimeUs: Long,
         val serverSeq: Long,
     ) {
@@ -309,7 +310,7 @@ object PhonePadProtocol {
         val ledG = buf.get(8).toInt() and 0xFF
         val ledB = buf.get(9).toInt() and 0xFF
         val flags = buf.get(10).toInt() and 0xFF
-        // byte 11 reserved
+        val layoutRev = buf.get(11).toInt() and 0xFF
         val echoTimeUs = buf.getInt(12).toLong() and 0xFFFFFFFFL
         val serverSeq = buf.getInt(16).toLong() and 0xFFFFFFFFL
 
@@ -321,6 +322,7 @@ object PhonePadProtocol {
             ledG = ledG,
             ledB = ledB,
             flags = flags,
+            layoutRev = layoutRev,
             echoTimeUs = echoTimeUs,
             serverSeq = serverSeq,
         )

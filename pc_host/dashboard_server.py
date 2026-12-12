@@ -17,6 +17,7 @@ import tornado.ioloop
 import tornado.web
 import tornado.websocket
 
+from .layout_store import LayoutStore
 from .qr_svg import generate_qr_svg
 from .slot_manager import SlotManager
 
@@ -179,6 +180,7 @@ class DashboardContext:
         vigem_error: Optional[str] = None,
         static_dir: Optional[str] = None,
         apk_path: Optional[str] = None,
+        layout_store: Optional[LayoutStore] = None,
     ) -> None:
         pkg_dir = os.path.dirname(os.path.abspath(__file__))
         self.slot_manager = slot_manager
@@ -191,6 +193,16 @@ class DashboardContext:
         self.vigem_error = vigem_error
         self.static_dir = static_dir or os.path.join(pkg_dir, "static")
         self.apk_path = apk_path or os.path.join(pkg_dir, "apk", "phonepad.apk")
+        if layout_store is None:
+            layouts_dir = os.path.join(pkg_dir, "layouts")
+            self.layout_store = LayoutStore(
+                layouts_dir=layouts_dir,
+                on_change=slot_manager.push_layout_update,
+            )
+        else:
+            self.layout_store = layout_store
+        if getattr(slot_manager, "_layout_rev_provider", None) is None:
+            slot_manager.set_layout_rev_provider(self.layout_store.get_rev)
         self.ws_clients = set()  # type: Set[TelemetryWebSocketHandler]
 
     def get_apk_info(self) -> Tuple[bool, int]:
@@ -206,6 +218,7 @@ class DashboardContext:
     def build_status_payload(self) -> Dict[str, Any]:
         apk_available, apk_size = self.get_apk_info()
         ips, selected_ip = discover_local_ips()
+        active_layout = self.layout_store.get_active_layout()
         return {
             "host_name": self.host_name,
             "udp_port": self.udp_port,
@@ -219,17 +232,26 @@ class DashboardContext:
             "ips": ips,
             "selected_ip": selected_ip,
             "max_slots": self.slot_manager.max_slots,
+            "active_layout_id": active_layout["id"],
+            "active_layout_name": active_layout["name"],
+            "layout_rev": self.layout_store.rev,
+            "slot_layout_overrides": self.layout_store.get_slot_overrides(),
             "slots": self.slot_manager.get_slots_snapshot(),
         }
 
     def build_telemetry_payload(self) -> Dict[str, Any]:
         apk_available, _apk_size = self.get_apk_info()
+        active_layout = self.layout_store.get_active_layout()
         return {
             "type": "telemetry",
             "ts": round(time.time(), 3),
             "vigem_ready": self.vigem_ready,
             "vigem_mode": self.vigem_mode,
             "apk_available": apk_available,
+            "active_layout_id": active_layout["id"],
+            "active_layout_name": active_layout["name"],
+            "layout_rev": self.layout_store.rev,
+            "slot_layout_overrides": self.layout_store.get_slot_overrides(),
             "slots": self.slot_manager.get_slots_snapshot(),
         }
 
@@ -347,6 +369,215 @@ class SlotKickHandler(_BaseHandler):
         self.write_json({"ok": True, "kicked": kicked})
 
 
+def _parse_json_object_body(handler: _BaseHandler) -> Optional[Dict[str, Any]]:
+    if not handler.request.body:
+        return {}
+    try:
+        parsed = json.loads(handler.request.body.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    return parsed
+
+
+def _parse_optional_slot(raw_slot: Any) -> Optional[int]:
+    if raw_slot is None or raw_slot == "":
+        return None
+    if isinstance(raw_slot, bool):
+        raise ValueError("Invalid slot index")
+    try:
+        idx = int(raw_slot)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Invalid slot index") from exc
+    if not (0 <= idx < 8):
+        raise ValueError("Slot index out of range (0..7)")
+    return idx
+
+
+class LayoutsCollectionHandler(_BaseHandler):
+    def get(self) -> None:
+        store = self.ctx.layout_store
+        self.write_json(
+            {
+                "active_id": store.active_id,
+                "rev": store.rev,
+                "slot_overrides": store.get_slot_overrides(),
+                "layouts": store.list_layouts(),
+            }
+        )
+
+    def post(self) -> None:
+        body = _parse_json_object_body(self)
+        if body is None:
+            self.write_json({"ok": False, "error": "Invalid JSON body"}, status=400)
+            return
+
+        activate = bool(body.get("activate", False))
+        try:
+            slot = _parse_optional_slot(body.get("slot", None))
+        except ValueError as exc:
+            self.write_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
+        store = self.ctx.layout_store
+        try:
+            if "yaml" in body and body["yaml"] is not None:
+                yaml_text = body["yaml"]
+                if not isinstance(yaml_text, str):
+                    raise ValueError("'yaml' field must be a string")
+                override_id = body.get("id")
+                saved = store.save_from_yaml(
+                    yaml_text=yaml_text,
+                    layout_id=override_id,
+                    activate=activate,
+                    slot=slot,
+                )
+            elif "layout" in body and isinstance(body["layout"], dict):
+                layout_dict = dict(body["layout"])
+                if body.get("id") and not layout_dict.get("id"):
+                    layout_dict["id"] = body["id"]
+                saved = store.save_from_dict(
+                    layout_dict=layout_dict,
+                    activate=activate,
+                    slot=slot,
+                )
+            else:
+                self.write_json(
+                    {
+                        "ok": False,
+                        "error": "Request body must include 'layout' object or 'yaml' string",
+                    },
+                    status=400,
+                )
+                return
+        except ValueError as exc:
+            self.write_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
+        push_slot = slot if (activate and slot is not None) else None
+        self.ctx.slot_manager.push_layout_update(push_slot)
+        self.write_json(
+            {
+                "ok": True,
+                "rev": store.rev,
+                "layout": saved,
+                "yaml": store.get_layout_yaml(saved["id"]),
+            }
+        )
+
+
+class ActiveLayoutHandler(_BaseHandler):
+    def get(self) -> None:
+        slot_arg = self.get_query_argument("slot", default="")
+        try:
+            slot = _parse_optional_slot(slot_arg.strip() if slot_arg else None)
+        except ValueError as exc:
+            self.write_json({"error": str(exc)}, status=400)
+            return
+
+        store = self.ctx.layout_store
+        layout = store.get_active_layout(slot=slot)
+        self.write_json(
+            {
+                "rev": store.rev,
+                "layout": layout,
+            }
+        )
+
+
+class LayoutYamlHandler(_BaseHandler):
+    def get(self, layout_id: str) -> None:
+        try:
+            yaml_text = self.ctx.layout_store.get_layout_yaml(layout_id)
+        except KeyError:
+            self.write_json({"error": "Layout '{}' not found".format(layout_id)}, status=404)
+            return
+        self.set_header("Content-Type", "text/yaml; charset=utf-8")
+        self.set_header(
+            "Content-Disposition",
+            'attachment; filename="{}.yaml"'.format(layout_id),
+        )
+        self.set_header("Cache-Control", "no-store")
+        self.finish(yaml_text)
+
+
+class LayoutActivateHandler(_BaseHandler):
+    def post(self, layout_id: str) -> None:
+        body = _parse_json_object_body(self)
+        if body is None:
+            self.write_json({"ok": False, "error": "Invalid JSON body"}, status=400)
+            return
+
+        try:
+            slot = _parse_optional_slot(body.get("slot", None))
+        except ValueError as exc:
+            self.write_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
+        try:
+            result = self.ctx.layout_store.activate(layout_id, slot=slot)
+        except KeyError:
+            self.write_json(
+                {"ok": False, "error": "Layout '{}' not found".format(layout_id)},
+                status=404,
+            )
+            return
+        except ValueError as exc:
+            self.write_json({"ok": False, "error": str(exc)}, status=400)
+            return
+
+        self.ctx.slot_manager.push_layout_update(slot)
+        self.write_json(
+            {
+                "ok": True,
+                "rev": result["rev"],
+                "active_id": result["active_id"],
+                "slot_overrides": result["slot_overrides"],
+            }
+        )
+
+
+class LayoutItemHandler(_BaseHandler):
+    def get(self, layout_id: str) -> None:
+        store = self.ctx.layout_store
+        try:
+            layout = store.get_layout(layout_id)
+            yaml_text = store.get_layout_yaml(layout_id)
+        except KeyError:
+            self.write_json({"error": "Layout '{}' not found".format(layout_id)}, status=404)
+            return
+        self.write_json(
+            {
+                "rev": store.rev,
+                "layout": layout,
+                "yaml": yaml_text,
+            }
+        )
+
+    def delete(self, layout_id: str) -> None:
+        try:
+            result = self.ctx.layout_store.delete_layout(layout_id)
+        except ValueError as exc:
+            self.write_json({"ok": False, "error": str(exc)}, status=400)
+            return
+        except KeyError:
+            self.write_json(
+                {"ok": False, "error": "Layout '{}' not found".format(layout_id)},
+                status=404,
+            )
+            return
+
+        self.ctx.slot_manager.push_layout_update()
+        self.write_json(
+            {
+                "ok": True,
+                "active_id": result["active_id"],
+                "rev": result["rev"],
+            }
+        )
+
+
 class ApkDownloadHandler(_BaseHandler):
     def _set_apk_headers(self, size: int) -> None:
         self.set_header("Content-Type", "application/vnd.android.package-archive")
@@ -417,6 +648,11 @@ def create_dashboard_app(ctx: DashboardContext) -> tornado.web.Application:
             (r"/api/qr\.svg", QrSvgHandler, {"ctx": ctx}),
             (r"/api/slot/(\d+)/rumble", SlotRumbleHandler, {"ctx": ctx}),
             (r"/api/slot/(\d+)/kick", SlotKickHandler, {"ctx": ctx}),
+            (r"/api/layouts", LayoutsCollectionHandler, {"ctx": ctx}),
+            (r"/api/layouts/active", ActiveLayoutHandler, {"ctx": ctx}),
+            (r"/api/layouts/([a-zA-Z0-9_-]+)/yaml", LayoutYamlHandler, {"ctx": ctx}),
+            (r"/api/layouts/([a-zA-Z0-9_-]+)/activate", LayoutActivateHandler, {"ctx": ctx}),
+            (r"/api/layouts/([a-zA-Z0-9_-]+)", LayoutItemHandler, {"ctx": ctx}),
             (r"/download/phonepad\.apk", ApkDownloadHandler, {"ctx": ctx}),
             (r"/ws", TelemetryWebSocketHandler, {"ctx": ctx}),
             (
@@ -438,6 +674,7 @@ class DashboardServer:
         self.app = create_dashboard_app(ctx)
         self._server = None  # type: Optional[tornado.httpserver.HTTPServer]
         self._ws_timer = None  # type: Optional[tornado.ioloop.PeriodicCallback]
+        self._layout_watch_timer = None  # type: Optional[tornado.ioloop.PeriodicCallback]
 
     def start(self) -> None:
         self._server = self.app.listen(self.port, address=self.host)
@@ -451,9 +688,17 @@ class DashboardServer:
             1000.0 / 30.0,
         )
         self._ws_timer.start()
+        self._layout_watch_timer = tornado.ioloop.PeriodicCallback(
+            self.ctx.layout_store.check_disk_changes,
+            1000.0,
+        )
+        self._layout_watch_timer.start()
         LOGGER.info("Dashboard HTTP/WS server listening on http://%s:%d", self.host, self.port)
 
     def stop(self) -> None:
+        if self._layout_watch_timer is not None:
+            self._layout_watch_timer.stop()
+            self._layout_watch_timer = None
         if self._ws_timer is not None:
             self._ws_timer.stop()
             self._ws_timer = None

@@ -165,7 +165,7 @@ class FeedbackPacket:
     led_g: int = 0
     led_b: int = 0
     flags: int = 0
-    reserved: int = 0
+    layout_rev: int = 0
     echo_time_us: int = 0
     server_seq: int = 0
 
@@ -408,7 +408,7 @@ def encode_feedback(pkt: FeedbackPacket) -> bytes:
         clamp_int(pkt.led_g, 0, 255),
         clamp_int(pkt.led_b, 0, 255),
         pkt.flags & 0xFF,
-        pkt.reserved & 0xFF,
+        pkt.layout_rev & 0xFF,
         pkt.echo_time_us & 0xFFFFFFFF,
         pkt.server_seq & 0xFFFFFFFF,
     )
@@ -432,7 +432,7 @@ def decode_feedback(data: bytes) -> FeedbackPacket:
         led_g,
         led_b,
         flags,
-        reserved,
+        layout_rev,
         echo_time_us,
         server_seq,
     ) = FEEDBACK_STRUCT.unpack(data)
@@ -450,7 +450,7 @@ def decode_feedback(data: bytes) -> FeedbackPacket:
         led_g=led_g,
         led_b=led_b,
         flags=flags,
-        reserved=reserved,
+        layout_rev=layout_rev,
         echo_time_us=echo_time_us,
         server_seq=server_seq,
     )

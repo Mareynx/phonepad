@@ -147,3 +147,45 @@ Inspired by Braun Atelier, Teenage Engineering hardware, and DualSense Edge indu
     - Triangle `#34D399` | Circle `#FB7185` | Cross `#60A5FA` | Square `#E879F9`
   - Default Player Lightbar LEDs:
     - P1 `#3B82F6` | P2 `#EF4444` | P3 `#10B981` | P4 `#EC4899`
+
+
+## 5. Custom YAML Layout & Auto-Sync Contract (v1.1)
+
+### Backward-Compatible `MSG_FEEDBACK` Byte 11 (`layout_rev`)
+- Byte `11` of `MSG_FEEDBACK` (previously `reserved = 0`) is now `layout_rev: u8` (`1..255` monotonic revision, `0` = no custom layout pushed).
+- Packet size remains **exact 20 bytes** (`<2sBBBBBBBBBBII`).
+- Whenever the active layout changes, is saved in the PC Hub Designer, or its `.yaml` file is edited on disk, the PC increments `layout_rev` (wrapping `255 -> 1`) and sends `MSG_FEEDBACK` to connected phones.
+- Upon seeing a new `layout_rev != lastSyncedRev` (including right on connect), the phone asynchronously performs `GET http://<pc_ip>:<http_port>/api/layouts/active?slot=<slot_index>` and live-swaps its controller layout, fixed orientation, and IMU profile without dropping UDP!
+
+### YAML Layout Schema (`pc_host/layouts/<id>.yaml`)
+```yaml
+id: ds4_default
+name: "DualShock 4 Classic"
+orientation: landscape          # "landscape" | "portrait"
+imu_profile: ds4_landscape      # "ds4_landscape" | "wii_portrait"
+description: "Full DualShock 4 controls in ergonomic landscape"
+controls:
+  - id: dpad                    # unique control id within layout
+    type: dpad                  # "dpad" | "stick" | "button" | "trigger" | "touchpad"
+    binding: dpad               # dpad | left_stick | right_stick | touchpad | cross | circle | square | triangle | l1 | r1 | l2 | r2 | l3 | r3 | share | options | ps | touchpad_click
+    label: "D-PAD"              # display text
+    glyph: none                 # "none" | "cross" | "circle" | "square" | "triangle" | "home"
+    x: 0.14                     # normalized center X (0.0..1.0 of safe usable width)
+    y: 0.44                     # normalized center Y (0.0..1.0 of safe usable height)
+    size: 0.24                  # for circle/dpad/stick: fraction of min(W,H); for rect/pill/trigger/touchpad: width fraction of W
+    height: 0.24                # for rect/pill/trigger/touchpad: height fraction of H (ignored for circles)
+    shape: cross                # "cross" | "circle" | "rect" | "pill"
+    accent: default             # "default" | "vermilion" | "mint" | "emerald" | "coral" | "cobalt" | "orchid"
+```
+- Multiple controls may share the same `binding` (e.g. dual L/R `B` wings both bound to `r2`); their inputs OR together cleanly.
+
+### Layout REST APIs (`:8080`)
+- `GET /api/layouts` ->
+  `{"active_id": "ds4_default", "rev": 1, "slot_overrides": {"0": "wii_dolphin"}, "layouts": [{"id", "name", "orientation", "imu_profile", "description", "builtin", "controls", "yaml"}]}`
+- `GET /api/layouts/active` (optional `?slot=0`) ->
+  `{"rev": 1, "layout": {"id", "name", "orientation", "imu_profile", "description", "controls": [...]}}`
+- `GET /api/layouts/<id>/yaml` -> `text/yaml` download
+- `POST /api/layouts` -> body `{"layout": {...}, "activate": true, "slot": null}` OR `{"yaml": "...", "id": "optional", "activate": true, "slot": null}` -> validates, writes `pc_host/layouts/<id>.yaml`, bumps `rev`, pushes `MSG_FEEDBACK`, returns `{"ok": true, "rev": N, "layout": {...}, "yaml": "..."}`
+- `POST /api/layouts/<id>/activate` -> body `{"slot": null | 0..7}` (if `id == "__global__"` with `slot != null`, clears that slot's override) -> bumps `rev`, pushes `MSG_FEEDBACK`, returns `{"ok": true, "rev": N, "active_id": "...", "slot_overrides": {...}}`
+- `DELETE /api/layouts/<id>` -> deletes custom layout (400 if builtin), returns `{"ok": true, "active_id": "...", "rev": N}`
+- `/api/status` and `WS /ws` also include `"active_layout_id"`, `"active_layout_name"`, `"layout_rev"`, `"slot_layout_overrides"`.

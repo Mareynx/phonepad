@@ -286,13 +286,14 @@ def test_ping_hello_bye_feedback_roundtrip():
         led_g=130,
         led_b=246,
         flags=FEEDBACK_FLAG_PING_REPLY | FEEDBACK_FLAG_KICKED,
-        reserved=0,
+        layout_rev=42,
         echo_time_us=444555,
         server_seq=12,
     )
     raw_fb = encode_feedback(fb)
     assert len(raw_fb) == 20
     assert raw_fb[2] == MSG_FEEDBACK
+    assert raw_fb[11] == 42
     assert decode_feedback(raw_fb) == fb
 
 

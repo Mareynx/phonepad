@@ -7,6 +7,8 @@ import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import com.phonepad.ds4.haptics.RumbleEngine
+import com.phonepad.ds4.layout.LayoutSyncClient
+import com.phonepad.ds4.layout.SyncedLayoutSpec
 import com.phonepad.ds4.protocol.PhonePadProtocol
 import com.phonepad.ds4.sensors.GyroMode
 import com.phonepad.ds4.sensors.ImuMath
@@ -21,6 +23,7 @@ import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.LockSupport
 
 data class ConnectionTelemetry(
@@ -34,6 +37,7 @@ data class ConnectionTelemetry(
     val ledB: Int = 246,
     val largeMotor: Int = 0,
     val smallMotor: Int = 0,
+    val layoutRev: Int = 0,
     val rttMs: Float = -1f,
     val kicked: Boolean = false,
     val slotsFull: Boolean = false,
@@ -54,12 +58,30 @@ class UdpGamepadClient(
     private val clientId: Int,
     private val imuTracker: ImuTracker,
     private val rumbleEngine: RumbleEngine,
+    private val layoutSyncClient: LayoutSyncClient = LayoutSyncClient(),
+    private val onLayoutSynced: ((host: String, rev: Int, rawJson: String) -> Unit)? = null,
 ) {
     private val _telemetry = MutableStateFlow(ConnectionTelemetry())
     val telemetry: StateFlow<ConnectionTelemetry> = _telemetry.asStateFlow()
 
+    private val _syncedLayout = MutableStateFlow<SyncedLayoutSpec?>(null)
+    val syncedLayout: StateFlow<SyncedLayoutSpec?> = _syncedLayout.asStateFlow()
+
+    private val _syncedLayoutRev = MutableStateFlow(0)
+    val syncedLayoutRev: StateFlow<Int> = _syncedLayoutRev.asStateFlow()
+
     private val running = AtomicBoolean(false)
     private val inputDirty = AtomicBoolean(false)
+    private val connectionGen = AtomicInteger(0)
+    private val layoutFetchInFlight = AtomicBoolean(false)
+
+    // Layout sync tracking (updated from receiver/sync background threads)
+    @Volatile private var activeHost: String = ""
+    @Volatile private var activeHttpPort: Int = PhonePadProtocol.DEFAULT_HTTP_PORT
+    @Volatile private var lastSyncedRev: Int = 0
+    @Volatile private var lastSyncedSlot: Int = -1
+    @Volatile private var lastFailedRev: Int = -1
+    @Volatile private var lastFailedAttemptMs: Long = 0L
 
     // Shared lock-free touch/button state updated by GamepadTouchView on UI thread
     private val inputLock = Any()
@@ -119,10 +141,33 @@ class UdpGamepadClient(
         senderThread?.let { LockSupport.unpark(it) }
     }
 
-    fun connect(host: String, port: Int) {
+    fun connect(
+        host: String,
+        port: Int,
+        httpPort: Int = PhonePadProtocol.DEFAULT_HTTP_PORT,
+        cachedLayoutRev: Int = 0,
+        cachedLayout: SyncedLayoutSpec? = null,
+    ) {
         disconnect()
         val cleanHost = host.trim()
         if (cleanHost.isEmpty()) return
+
+        val gen = connectionGen.incrementAndGet()
+        activeHost = cleanHost
+        activeHttpPort = httpPort.coerceIn(1, 65535)
+        lastSyncedRev = if (cachedLayout != null) cachedLayoutRev.coerceIn(0, 255) else 0
+        lastSyncedSlot = -1 // Verify slot override once on first feedback even when preloaded
+        lastFailedRev = -1
+        lastFailedAttemptMs = 0L
+        layoutFetchInFlight.set(false)
+
+        if (cachedLayout != null) {
+            _syncedLayout.value = cachedLayout
+            _syncedLayoutRev.value = lastSyncedRev
+        } else {
+            _syncedLayout.value = null
+            _syncedLayoutRev.value = 0
+        }
 
         running.set(true)
         synchronized(inputLock) { liveInput.reset() }
@@ -134,6 +179,7 @@ class UdpGamepadClient(
             host = cleanHost,
             port = port,
             slotIndex = -1,
+            layoutRev = lastSyncedRev,
         )
 
         val worker = Thread({
@@ -177,7 +223,7 @@ class UdpGamepadClient(
 
             // Start receiver thread
             val rx = Thread({
-                runReceiverLoop(udpSocket)
+                runReceiverLoop(udpSocket, gen)
             }, "PhonePad-UdpRx").apply {
                 isDaemon = true
                 start()
@@ -326,6 +372,7 @@ class UdpGamepadClient(
     }
 
     fun disconnect() {
+        connectionGen.incrementAndGet()
         val wasRunning = running.getAndSet(false)
         senderThread?.let { LockSupport.unpark(it) }
         if (wasRunning) {
@@ -335,12 +382,19 @@ class UdpGamepadClient(
         socket = null
         senderThread = null
         receiverThread = null
+        lastSyncedRev = 0
+        lastSyncedSlot = -1
+        lastFailedRev = -1
+        lastFailedAttemptMs = 0L
+        layoutFetchInFlight.set(false)
+        _syncedLayout.value = null
+        _syncedLayoutRev.value = 0
         rumbleEngine.stop()
         releaseWifiLock()
         _telemetry.value = ConnectionTelemetry(active = false, connected = false)
     }
 
-    private fun runReceiverLoop(udpSocket: DatagramSocket) {
+    private fun runReceiverLoop(udpSocket: DatagramSocket, gen: Int) {
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
         } catch (_: Throwable) {
@@ -390,6 +444,7 @@ class UdpGamepadClient(
                     ledB = resolvedRgb.third,
                     largeMotor = fb.largeMotor,
                     smallMotor = fb.smallMotor,
+                    layoutRev = fb.layoutRev,
                     rttMs = ewmaRttMs,
                     kicked = fb.isKicked,
                     slotsFull = fb.isSlotsFull,
@@ -399,6 +454,21 @@ class UdpGamepadClient(
                         else -> null
                     },
                 )
+
+                // Live PC-to-Phone custom layout auto-sync when revision or slot changes
+                if (validSlot && !fb.isKicked && !fb.isSlotsFull && fb.layoutRev != 0) {
+                    val needsSync = (fb.layoutRev != lastSyncedRev) || (fb.slotIndex != lastSyncedSlot)
+                    if (needsSync) {
+                        maybeFetchActiveLayout(
+                            host = activeHost,
+                            httpPort = activeHttpPort,
+                            slotIndex = fb.slotIndex,
+                            requestedRev = fb.layoutRev,
+                            nowMs = nowMs,
+                            gen = gen,
+                        )
+                    }
+                }
             } catch (_: SocketTimeoutException) {
                 val nowMs = SystemClock.elapsedRealtime()
                 if (lastFeedbackMs > 0L && nowMs - lastFeedbackMs > LINK_TIMEOUT_MS) {
@@ -411,6 +481,48 @@ class UdpGamepadClient(
             } catch (_: Throwable) {
                 if (!running.get()) break
             }
+        }
+    }
+
+    private fun maybeFetchActiveLayout(
+        host: String,
+        httpPort: Int,
+        slotIndex: Int,
+        requestedRev: Int,
+        nowMs: Long,
+        gen: Int,
+    ) {
+        if (host.isBlank()) return
+        if (requestedRev == lastFailedRev && (nowMs - lastFailedAttemptMs) < LAYOUT_RETRY_BACKOFF_MS) {
+            return
+        }
+        if (!layoutFetchInFlight.compareAndSet(false, true)) return
+
+        Thread({
+            try {
+                val fetched = layoutSyncClient.fetchActiveLayout(
+                    host = host,
+                    httpPort = httpPort,
+                    slotIndex = slotIndex,
+                )
+                if (fetched != null && running.get() && connectionGen.get() == gen) {
+                    val effectiveRev = if (fetched.rev > 0) fetched.rev else requestedRev
+                    lastSyncedRev = effectiveRev
+                    lastSyncedSlot = slotIndex
+                    lastFailedRev = -1
+                    _syncedLayoutRev.value = effectiveRev
+                    _syncedLayout.value = fetched.layout
+                    onLayoutSynced?.invoke(host, effectiveRev, fetched.rawJson)
+                } else if (running.get() && connectionGen.get() == gen) {
+                    lastFailedRev = requestedRev
+                    lastFailedAttemptMs = SystemClock.elapsedRealtime()
+                }
+            } finally {
+                layoutFetchInFlight.set(false)
+            }
+        }, "PhonePad-LayoutSync").apply {
+            isDaemon = true
+            start()
         }
     }
 
@@ -494,5 +606,6 @@ class UdpGamepadClient(
         private const val PING_INTERVAL_MS = 500L
         private const val HELLO_INTERVAL_MS = 4000L
         private const val LINK_TIMEOUT_MS = 3500L
+        private const val LAYOUT_RETRY_BACKOFF_MS = 1500L
     }
 }

@@ -2,6 +2,8 @@ package com.phonepad.ds4.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.phonepad.ds4.layout.SyncedLayoutSpec
+import com.phonepad.ds4.layout.parseActiveLayoutResponse
 import com.phonepad.ds4.protocol.PhonePadProtocol
 import com.phonepad.ds4.sensors.CalibrationResult
 import com.phonepad.ds4.sensors.ControllerLayout
@@ -11,6 +13,7 @@ import java.security.SecureRandom
 
 data class ControllerSettings(
     val controllerLayout: ControllerLayout = ControllerLayout.DS4_LANDSCAPE,
+    val syncLayoutFromPc: Boolean = true,
     val wiiNunchukEnabled: Boolean = false,
     val antiDriftEnabled: Boolean = true,
     val gyroMode: GyroMode = GyroMode.STEAM_NATIVE,
@@ -57,6 +60,32 @@ class PhonePadPrefs(context: Context) {
             prefs.edit().putInt(KEY_LAST_PORT, value.coerceIn(1, 65535)).apply()
         }
 
+    var lastHttpPort: Int
+        get() = prefs.getInt(KEY_LAST_HTTP_PORT, PhonePadProtocol.DEFAULT_HTTP_PORT)
+        set(value) {
+            prefs.edit().putInt(KEY_LAST_HTTP_PORT, value.coerceIn(1, 65535)).apply()
+        }
+
+    fun saveCachedLayout(host: String, rev: Int, rawJson: String) {
+        prefs.edit()
+            .putString(KEY_CACHED_LAYOUT_HOST, host.trim())
+            .putInt(KEY_CACHED_LAYOUT_REV, rev.coerceIn(0, 255))
+            .putString(KEY_CACHED_LAYOUT_JSON, rawJson)
+            .apply()
+    }
+
+    fun loadCachedLayoutForHost(host: String): Pair<Int, SyncedLayoutSpec>? {
+        val cleanHost = host.trim()
+        if (cleanHost.isEmpty()) return null
+        val savedHost = prefs.getString(KEY_CACHED_LAYOUT_HOST, "") ?: ""
+        if (!savedHost.equals(cleanHost, ignoreCase = true)) return null
+        val raw = prefs.getString(KEY_CACHED_LAYOUT_JSON, null) ?: return null
+        val parsed = parseActiveLayoutResponse(raw) ?: return null
+        val savedRev = prefs.getInt(KEY_CACHED_LAYOUT_REV, parsed.first).coerceIn(0, 255)
+        val effectiveRev = if (parsed.first > 0) parsed.first else savedRev
+        return effectiveRev to parsed.second
+    }
+
     fun loadSettings(): ControllerSettings {
         val layoutName = prefs.getString(KEY_CONTROLLER_LAYOUT, ControllerLayout.DS4_LANDSCAPE.name)
         val controllerLayout = runCatching { ControllerLayout.valueOf(layoutName ?: "") }
@@ -68,6 +97,7 @@ class PhonePadPrefs(context: Context) {
 
         return ControllerSettings(
             controllerLayout = controllerLayout,
+            syncLayoutFromPc = prefs.getBoolean(KEY_SYNC_LAYOUT_FROM_PC, true),
             wiiNunchukEnabled = prefs.getBoolean(KEY_WII_NUNCHUK, false),
             antiDriftEnabled = prefs.getBoolean(KEY_ANTI_DRIFT, true),
             gyroMode = gyroMode,
@@ -89,6 +119,7 @@ class PhonePadPrefs(context: Context) {
     fun saveSettings(settings: ControllerSettings) {
         prefs.edit()
             .putString(KEY_CONTROLLER_LAYOUT, settings.controllerLayout.name)
+            .putBoolean(KEY_SYNC_LAYOUT_FROM_PC, settings.syncLayoutFromPc)
             .putBoolean(KEY_WII_NUNCHUK, settings.wiiNunchukEnabled)
             .putBoolean(KEY_ANTI_DRIFT, settings.antiDriftEnabled)
             .putString(KEY_GYRO_MODE, settings.gyroMode.name)
@@ -123,7 +154,12 @@ class PhonePadPrefs(context: Context) {
         private const val KEY_CLIENT_ID = "client_id"
         private const val KEY_LAST_HOST = "last_host"
         private const val KEY_LAST_PORT = "last_port"
+        private const val KEY_LAST_HTTP_PORT = "last_http_port"
+        private const val KEY_CACHED_LAYOUT_HOST = "cached_layout_host"
+        private const val KEY_CACHED_LAYOUT_REV = "cached_layout_rev"
+        private const val KEY_CACHED_LAYOUT_JSON = "cached_layout_json"
         private const val KEY_CONTROLLER_LAYOUT = "controller_layout"
+        private const val KEY_SYNC_LAYOUT_FROM_PC = "sync_layout_from_pc"
         private const val KEY_WII_NUNCHUK = "wii_nunchuk_enabled"
         private const val KEY_ANTI_DRIFT = "anti_drift_enabled"
         private const val KEY_GYRO_MODE = "gyro_mode"

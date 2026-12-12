@@ -36,6 +36,24 @@
         </div>
       </div>
 
+      <!-- MODE SWITCHER & LIVE ACTIVE LAYOUT PILL -->
+      <div class="header-mode-cluster">
+        <div class="segmented-tabs mode-switcher" role="tablist" aria-label="Console Workspace Mode">
+          <button id="mode-bench-btn" class="seg-tab mode-tab active" type="button" role="tab" aria-selected="true" aria-controls="bench-view">
+            TELEMETRY BENCH
+          </button>
+          <button id="mode-designer-btn" class="seg-tab mode-tab" type="button" role="tab" aria-selected="false" aria-controls="designer-view">
+            LAYOUT DESIGNER
+          </button>
+        </div>
+
+        <button id="active-layout-pill" class="instrument-pill layout-status-pill" type="button" title="Active Controller Layout — Click to open Layout Designer">
+          <span class="engraved-key">LAYOUT</span>
+          <span id="active-layout-name" class="layout-pill-name">DualShock 4 Classic</span>
+          <span id="active-layout-rev" class="layout-rev-chip mono-val">REV #0</span>
+        </button>
+      </div>
+
       <!-- ViGEmBus Driver LED Indicator -->
       <div class="driver-status-wrap">
         <button id="vigem-pill" class="instrument-pill vigem-pill" type="button" title="ViGEmBus virtual DualShock 4 driver status">
@@ -81,7 +99,7 @@
     </section>
 
     <!-- MAIN WORKBENCH TWO-COLUMN GRID -->
-    <main class="workbench-grid">
+    <main id="bench-view" class="workbench-grid">
       <!-- LEFT COLUMN: PLAYER RACK + PAIRING BAY -->
       <aside class="left-column" aria-label="Player Rack and Pairing Bay">
         <!-- PLAYER RACK (SLOTS 1-4) -->
@@ -733,6 +751,409 @@
         </div>
       </section>
     </main>
+
+    <!-- LAYOUT DESIGNER & YAML EDITOR WORKSPACE -->
+    <main id="designer-view" class="designer-shell" hidden aria-label="Tactile Industrial Layout Designer">
+      <!-- TOP DESIGNER TOOLBAR -->
+      <section class="panel-module designer-toolbar" aria-label="Layout Designer Controls">
+        <div class="designer-toolbar-row toolbar-primary">
+          <div class="toolbar-group">
+            <label class="toolbar-field" for="designer-layout-select">
+              <span class="engraved-key">PRESET</span>
+              <select id="designer-layout-select" class="machined-select designer-preset-select" aria-label="Select Controller Layout Preset">
+                <option value="">Loading layouts…</option>
+              </select>
+            </label>
+            <span id="designer-builtin-badge" class="layout-kind-badge mono-val">BUILT-IN</span>
+            <button id="designer-new-btn" class="tactile-btn btn-xs" type="button" title="Create a new blank custom layout">+ NEW</button>
+            <button id="designer-dup-btn" class="tactile-btn btn-xs" type="button" title="Duplicate current layout as a custom preset">DUPLICATE</button>
+            <button id="designer-delete-btn" class="tactile-btn btn-xs btn-danger" type="button" disabled title="Delete custom layout (disabled for built-ins)">DELETE</button>
+          </div>
+
+          <div class="toolbar-group toolbar-actions-right">
+            <input id="designer-import-file" type="file" accept=".yaml,.yml,text/yaml,text/plain" hidden />
+            <button id="designer-import-btn" class="tactile-btn btn-xs" type="button" title="Import a .yaml layout file from disk">IMPORT .YAML</button>
+            <button id="designer-export-btn" class="tactile-btn btn-xs" type="button" title="Export current layout as a .yaml file">EXPORT .YAML</button>
+            <button id="designer-save-btn" class="tactile-btn btn-accent designer-save-cta" type="button" title="Save layout to PC and push live to connected phones">
+              <span class="cta-dot" aria-hidden="true"></span>
+              SAVE &amp; PUSH TO PHONES
+            </button>
+          </div>
+        </div>
+
+        <div class="designer-toolbar-row toolbar-secondary">
+          <div class="toolbar-group toolbar-meta-inputs">
+            <label class="toolbar-field" for="designer-name-input">
+              <span class="engraved-key">NAME</span>
+              <input id="designer-name-input" class="machined-input name-input" type="text" maxlength="48" placeholder="Layout Name" />
+            </label>
+            <label class="toolbar-field" for="designer-id-input">
+              <span class="engraved-key">ID</span>
+              <input id="designer-id-input" class="machined-input id-input mono-val" type="text" maxlength="40" placeholder="custom_layout" />
+            </label>
+          </div>
+
+          <div class="toolbar-group toolbar-switches">
+            <div class="switch-block">
+              <span class="engraved-key">ORIENT</span>
+              <div class="segmented-tabs" role="group" aria-label="Phone Orientation">
+                <button id="orient-landscape-btn" class="seg-tab active" type="button" aria-pressed="true">LANDSCAPE 19.5:9</button>
+                <button id="orient-portrait-btn" class="seg-tab" type="button" aria-pressed="false">PORTRAIT 9:19.5</button>
+              </div>
+            </div>
+
+            <div class="switch-block">
+              <span class="engraved-key">IMU</span>
+              <div class="segmented-tabs" role="group" aria-label="IMU Gyro Profile">
+                <button id="imu-ds4-btn" class="seg-tab active" type="button" aria-pressed="true">DS4 LANDSCAPE</button>
+                <button id="imu-wii-btn" class="seg-tab" type="button" aria-pressed="false">WII PORTRAIT</button>
+              </div>
+            </div>
+
+            <button id="designer-grid-btn" class="tactile-btn btn-xs grid-toggle-btn is-on" type="button" aria-pressed="true" title="Toggle 2% snap-to-grid">
+              GRID 2%
+            </button>
+
+            <div class="segmented-tabs" role="tablist" aria-label="Designer View Mode">
+              <button id="view-visual-btn" class="seg-tab active" type="button" role="tab" aria-selected="true" aria-controls="designer-visual-workspace">VISUAL CANVAS</button>
+              <button id="view-yaml-btn" class="seg-tab" type="button" role="tab" aria-selected="false" aria-controls="designer-yaml-workspace">YAML CODE</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- INLINE VALIDATION / YAML ERROR BANNER -->
+      <div id="designer-error-banner" class="designer-error-banner" hidden role="alert">
+        <div class="designer-error-left">
+          <span class="status-led led-coral" aria-hidden="true"></span>
+          <span id="designer-error-text" class="mono-val"></span>
+        </div>
+        <button id="designer-error-close" class="tactile-btn btn-xs" type="button" aria-label="Dismiss error">DISMISS</button>
+      </div>
+
+      <!-- VISUAL CANVAS 3-COLUMN WORKSPACE -->
+      <div id="designer-visual-workspace" class="designer-workspace">
+        <!-- LEFT PANEL: PALETTE + CONTROL LAYERS -->
+        <aside class="panel-module designer-left-panel" aria-label="Control Palette and Layers">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="section-index">01</span>
+              <h2 class="panel-title">ADD MODULE</h2>
+            </div>
+            <span class="mono-micro">DS4 BINDINGS</span>
+          </div>
+
+          <div class="palette-section">
+            <div class="palette-primary-grid">
+              <button class="palette-module-btn" type="button" data-add-module="button">
+                <span class="palette-icon" aria-hidden="true">◎</span>
+                <span class="palette-copy">
+                  <strong>+ BUTTON</strong>
+                  <span>Face / Shoulder</span>
+                </span>
+              </button>
+              <button class="palette-module-btn" type="button" data-add-module="stick">
+                <span class="palette-icon" aria-hidden="true">◉</span>
+                <span class="palette-copy">
+                  <strong>+ STICK</strong>
+                  <span>Left / Right</span>
+                </span>
+              </button>
+              <button class="palette-module-btn" type="button" data-add-module="dpad">
+                <span class="palette-icon" aria-hidden="true">✚</span>
+                <span class="palette-copy">
+                  <strong>+ D-PAD</strong>
+                  <span>8-Way Hat</span>
+                </span>
+              </button>
+              <button class="palette-module-btn" type="button" data-add-module="trigger">
+                <span class="palette-icon" aria-hidden="true">▮</span>
+                <span class="palette-copy">
+                  <strong>+ TRIGGER</strong>
+                  <span>L2 / R2 Analog</span>
+                </span>
+              </button>
+              <button class="palette-module-btn palette-span-full" type="button" data-add-module="touchpad">
+                <span class="palette-icon" aria-hidden="true">▦</span>
+                <span class="palette-copy">
+                  <strong>+ CAPACITIVE TOUCHPAD</strong>
+                  <span>2-Finger Multi-Touch Trackpad</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="quick-stamp-block">
+              <span class="engraved-key">QUICK STAMP</span>
+              <div class="quick-stamp-grid">
+                <button class="stamp-chip stamp-emerald" type="button" data-quick-stamp="triangle" title="Add Triangle button">△</button>
+                <button class="stamp-chip stamp-coral" type="button" data-quick-stamp="circle" title="Add Circle button">○</button>
+                <button class="stamp-chip stamp-cobalt" type="button" data-quick-stamp="cross" title="Add Cross button">✕</button>
+                <button class="stamp-chip stamp-orchid" type="button" data-quick-stamp="square" title="Add Square button">□</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="l1" title="Add L1 bumper">L1</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="r1" title="Add R1 bumper">R1</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="l2" title="Add L2 trigger">L2</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="r2" title="Add R2 trigger">R2</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="l3" title="Add L3 button">L3</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="r3" title="Add R3 button">R3</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="share" title="Add Share button">SH</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="options" title="Add Options button">OPT</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="ps" title="Add PS Home button">PS</button>
+                <button class="stamp-chip" type="button" data-quick-stamp="touchpad_click" title="Add Touchpad Click button">TP-C</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-header layers-header">
+            <div class="panel-title-group">
+              <span class="section-index">02</span>
+              <h2 class="panel-title">CONTROL LAYERS</h2>
+            </div>
+            <span id="designer-layers-count" class="counter-badge mono-val">0 CTRL</span>
+          </div>
+
+          <div id="designer-layers-list" class="layers-list" role="listbox" aria-label="Layout Control Layers">
+            <!-- Populated by app.js -->
+          </div>
+        </aside>
+
+        <!-- CENTER STAGE: INTERACTIVE PHONE BLUEPRINT CANVAS -->
+        <section class="panel-module designer-stage-panel" aria-label="Interactive Phone Layout Blueprint">
+          <div class="panel-header stage-header">
+            <div class="panel-title-group">
+              <span class="section-index">CAD</span>
+              <h2 class="panel-title">PHONE BLUEPRINT STAGE</h2>
+              <span id="stage-orient-label" class="counter-badge mono-val">19.5:9 LANDSCAPE</span>
+            </div>
+            <div class="stage-telemetry">
+              <span id="stage-coord-readout" class="mono-val stage-coord-pill">SELECT A CONTROL</span>
+              <span id="stage-count-readout" class="mono-micro">0 CONTROLS</span>
+            </div>
+          </div>
+
+          <div class="phone-canvas-viewport">
+            <div class="blueprint-corner tl" aria-hidden="true">WYSIWYG // ANDROID PARITY</div>
+            <div class="blueprint-corner tr" aria-hidden="true">DRAG · RESIZE · ARROWS</div>
+            <div class="blueprint-corner bl" aria-hidden="true">SAFE AREA 0.00–1.00</div>
+            <div class="blueprint-corner br" id="stage-grid-corner" aria-hidden="true">SNAP 0.02</div>
+
+            <div id="phone-frame" class="phone-frame orient-landscape">
+              <div class="phone-hardware-notch" aria-hidden="true">
+                <span class="phone-speaker-slit"></span>
+                <span class="phone-camera-lens"></span>
+              </div>
+              <div id="phone-safe-area" class="phone-safe-area show-grid">
+                <!-- Safe-zone crosshairs -->
+                <div class="safe-guide-v" aria-hidden="true"></div>
+                <div class="safe-guide-h" aria-hidden="true"></div>
+                <div class="safe-guide-box" aria-hidden="true"></div>
+                <div id="phone-empty-hint" class="phone-empty-hint" hidden>
+                  <span>EMPTY CANVAS</span>
+                  <small>Click a module on the left palette to drop controls onto the handset</small>
+                </div>
+                <!-- Live WYSIWYG controls rendered here -->
+                <div id="phone-controls-layer" class="phone-controls-layer"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-footer">
+            <span class="mono-micro">KEYS: <kbd>↑↓←→</kbd> NUDGE 1% · <kbd>SHIFT+ARROW</kbd> 5% · <kbd>CTRL+D</kbd> DUPLICATE · <kbd>DEL</kbd> REMOVE</span>
+            <span id="stage-imu-readout" class="mono-micro">IMU: DS4_LANDSCAPE</span>
+          </div>
+        </section>
+
+        <!-- RIGHT PANEL: SELECTED CONTROL INSPECTOR -->
+        <aside class="panel-module designer-right-panel" aria-label="Selected Control Inspector">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="section-index">03</span>
+              <h2 class="panel-title">INSPECTOR</h2>
+            </div>
+            <span id="insp-ctrl-id-badge" class="counter-badge mono-val">NONE</span>
+          </div>
+
+          <div id="inspector-empty" class="inspector-empty">
+            <div class="inspector-empty-box">
+              <span class="engraved-label">NO CONTROL SELECTED</span>
+              <p>Click any control on the phone blueprint or in the Layers list to edit its DS4 binding, glyph, shape, accent, and geometry.</p>
+              <div class="shortcut-list">
+                <div><span class="engraved-key">DRAG</span><span class="mono-micro">Move X / Y</span></div>
+                <div><span class="engraved-key">CORNER</span><span class="mono-micro">Resize W / H</span></div>
+                <div><span class="engraved-key">ARROWS</span><span class="mono-micro">Nudge ±0.01</span></div>
+                <div><span class="engraved-key">CTRL+D</span><span class="mono-micro">Duplicate</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="inspector-form" class="inspector-form" hidden>
+            <div class="insp-field">
+              <label class="engraved-key" for="insp-id">CONTROL ID</label>
+              <input id="insp-id" class="machined-input mono-val" type="text" maxlength="32" />
+            </div>
+
+            <div class="insp-row-2">
+              <div class="insp-field">
+                <label class="engraved-key" for="insp-binding">DS4 BINDING</label>
+                <select id="insp-binding" class="machined-select">
+                  <optgroup label="Axes &amp; Pads">
+                    <option value="dpad">dpad (8-Way)</option>
+                    <option value="left_stick">left_stick</option>
+                    <option value="right_stick">right_stick</option>
+                    <option value="touchpad">touchpad</option>
+                  </optgroup>
+                  <optgroup label="Face Buttons">
+                    <option value="cross">cross (✕)</option>
+                    <option value="circle">circle (○)</option>
+                    <option value="square">square (□)</option>
+                    <option value="triangle">triangle (△)</option>
+                  </optgroup>
+                  <optgroup label="Shoulders &amp; Triggers">
+                    <option value="l1">l1</option>
+                    <option value="r1">r1</option>
+                    <option value="l2">l2</option>
+                    <option value="r2">r2</option>
+                  </optgroup>
+                  <optgroup label="Stick Clicks &amp; System">
+                    <option value="l3">l3</option>
+                    <option value="r3">r3</option>
+                    <option value="share">share</option>
+                    <option value="options">options</option>
+                    <option value="ps">ps (Home)</option>
+                    <option value="touchpad_click">touchpad_click</option>
+                  </optgroup>
+                </select>
+              </div>
+
+              <div class="insp-field">
+                <label class="engraved-key" for="insp-type">TYPE</label>
+                <select id="insp-type" class="machined-select">
+                  <option value="button">button</option>
+                  <option value="stick">stick</option>
+                  <option value="dpad">dpad</option>
+                  <option value="trigger">trigger</option>
+                  <option value="touchpad">touchpad</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="insp-field">
+              <label class="engraved-key" for="insp-label">DISPLAY LABEL</label>
+              <input id="insp-label" class="machined-input" type="text" maxlength="24" placeholder="Label text" />
+            </div>
+
+            <div class="insp-row-2">
+              <div class="insp-field">
+                <label class="engraved-key" for="insp-glyph">GLYPH</label>
+                <select id="insp-glyph" class="machined-select">
+                  <option value="none">none</option>
+                  <option value="cross">cross (✕)</option>
+                  <option value="circle">circle (○)</option>
+                  <option value="square">square (□)</option>
+                  <option value="triangle">triangle (△)</option>
+                  <option value="home">home (PS)</option>
+                </select>
+              </div>
+
+              <div class="insp-field">
+                <label class="engraved-key" for="insp-shape">SHAPE</label>
+                <select id="insp-shape" class="machined-select">
+                  <option value="circle">circle</option>
+                  <option value="rect">rect</option>
+                  <option value="pill">pill</option>
+                  <option value="cross">cross</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="insp-field">
+              <span class="engraved-key">ACCENT SWATCH</span>
+              <div id="insp-accent-swatches" class="accent-swatch-row" role="radiogroup" aria-label="Control Accent Color">
+                <button class="swatch-btn swatch-default" type="button" data-accent="default" title="Default Graphite"></button>
+                <button class="swatch-btn swatch-vermilion" type="button" data-accent="vermilion" title="Signal Vermilion"></button>
+                <button class="swatch-btn swatch-mint" type="button" data-accent="mint" title="Mint Phosphor"></button>
+                <button class="swatch-btn swatch-emerald" type="button" data-accent="emerald" title="Emerald (Triangle)"></button>
+                <button class="swatch-btn swatch-coral" type="button" data-accent="coral" title="Coral (Circle)"></button>
+                <button class="swatch-btn swatch-cobalt" type="button" data-accent="cobalt" title="Cobalt (Cross)"></button>
+                <button class="swatch-btn swatch-orchid" type="button" data-accent="orchid" title="Orchid (Square)"></button>
+              </div>
+            </div>
+
+            <div class="insp-divider"></div>
+
+            <div class="insp-sliders">
+              <div class="slider-field">
+                <div class="slider-head">
+                  <label class="engraved-key" for="insp-x">X POSITION</label>
+                  <span id="insp-x-val" class="mono-val slider-num">0.50</span>
+                </div>
+                <input id="insp-x" class="machined-range" type="range" min="0.02" max="0.98" step="0.01" value="0.50" />
+              </div>
+
+              <div class="slider-field">
+                <div class="slider-head">
+                  <label class="engraved-key" for="insp-y">Y POSITION</label>
+                  <span id="insp-y-val" class="mono-val slider-num">0.50</span>
+                </div>
+                <input id="insp-y" class="machined-range" type="range" min="0.02" max="0.98" step="0.01" value="0.50" />
+              </div>
+
+              <div class="slider-field">
+                <div class="slider-head">
+                  <label id="insp-size-label" class="engraved-key" for="insp-size">SIZE</label>
+                  <span id="insp-size-val" class="mono-val slider-num">0.14</span>
+                </div>
+                <input id="insp-size" class="machined-range" type="range" min="0.04" max="0.85" step="0.01" value="0.14" />
+              </div>
+
+              <div id="insp-height-group" class="slider-field">
+                <div class="slider-head">
+                  <label class="engraved-key" for="insp-height">HEIGHT</label>
+                  <span id="insp-height-val" class="mono-val slider-num">0.14</span>
+                </div>
+                <input id="insp-height" class="machined-range" type="range" min="0.04" max="0.85" step="0.01" value="0.14" />
+              </div>
+            </div>
+
+            <div class="insp-actions">
+              <button id="insp-dup-btn" class="tactile-btn btn-xs" type="button">DUPLICATE</button>
+              <button id="insp-remove-btn" class="tactile-btn btn-xs btn-danger" type="button">REMOVE</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      <!-- YAML CODE EDITOR VIEW -->
+      <section id="designer-yaml-workspace" class="panel-module designer-yaml-panel" hidden aria-label="YAML Layout Code Editor">
+        <div class="panel-header">
+          <div class="panel-title-group">
+            <span class="section-index">YML</span>
+            <h2 class="panel-title">YAML LAYOUT SOURCE // SCHEMA V1.1</h2>
+            <span id="yaml-stats-readout" class="counter-badge mono-val">0 LINES</span>
+          </div>
+          <div class="toolbar-group">
+            <button id="yaml-apply-btn" class="tactile-btn btn-xs" type="button">SYNC TO CANVAS</button>
+            <button id="yaml-copy-btn" class="tactile-btn btn-xs" type="button">COPY YAML</button>
+          </div>
+        </div>
+        <div class="yaml-editor-body">
+          <textarea
+            id="designer-yaml-editor"
+            class="yaml-editor"
+            spellcheck="false"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            aria-label="Layout YAML Source Editor"
+          ></textarea>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- TACTILE HARDWARE NOTIFICATION TOAST -->
+  <div id="toast-banner" class="toast-banner" hidden role="status" aria-live="polite">
+    <span id="toast-led" class="status-led led-mint" aria-hidden="true"></span>
+    <span id="toast-text" class="mono-val">READY</span>
   </div>
 
   <!-- STEAM INPUT SETUP MODAL -->

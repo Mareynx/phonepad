@@ -43,6 +43,7 @@ DEFAULT_PLAYER_COLORS = [
 ]  # type: List[Tuple[int, int, int]]
 
 FeedbackSender = Callable[[Tuple[str, int], FeedbackPacket], None]
+LayoutRevProvider = Callable[[int], int]
 
 
 def _default_color_for_slot(slot_index: int) -> Tuple[int, int, int]:
@@ -255,10 +256,12 @@ class SlotManager:
         feedback_sender: Optional[FeedbackSender] = None,
         idle_timeout_s: float = 0.25,
         disconnect_timeout_s: float = 15.0,
+        layout_rev_provider: Optional[LayoutRevProvider] = None,
     ) -> None:
         self._controller_manager = controller_manager
         self.max_slots = clamp_int(int(max_slots), 1, 8)
         self._feedback_sender = feedback_sender
+        self._layout_rev_provider = layout_rev_provider
         self.idle_timeout_s = float(idle_timeout_s)
         self.disconnect_timeout_s = float(disconnect_timeout_s)
 
@@ -270,6 +273,20 @@ class SlotManager:
     def set_feedback_sender(self, sender: Optional[FeedbackSender]) -> None:
         with self._lock:
             self._feedback_sender = sender
+
+    def set_layout_rev_provider(self, provider: Optional[LayoutRevProvider]) -> None:
+        with self._lock:
+            self._layout_rev_provider = provider
+
+    def _get_layout_rev(self, slot_index: int) -> int:
+        provider = self._layout_rev_provider
+        if provider is None:
+            return 0
+        try:
+            return int(provider(slot_index)) & 0xFF
+        except Exception:
+            LOGGER.exception("Failed to resolve layout_rev for slot %d", slot_index)
+            return 0
 
     def _emit_feedback(self, addr: Optional[Tuple[str, int]], pkt: FeedbackPacket) -> None:
         sender = self._feedback_sender
@@ -312,7 +329,7 @@ class SlotManager:
                     led_g=session.lightbar[1],
                     led_b=session.lightbar[2],
                     flags=0,
-                    reserved=0,
+                    layout_rev=self._get_layout_rev(session.slot),
                     echo_time_us=0,
                     server_seq=session.next_server_seq(),
                 )
@@ -433,7 +450,7 @@ class SlotManager:
                     led_g=session.lightbar[1],
                     led_b=session.lightbar[2],
                     flags=0,
-                    reserved=0,
+                    layout_rev=self._get_layout_rev(session.slot),
                     echo_time_us=0,
                     server_seq=session.next_server_seq(),
                 )
@@ -503,7 +520,7 @@ class SlotManager:
                     led_g=session.lightbar[1],
                     led_b=session.lightbar[2],
                     flags=FEEDBACK_FLAG_PING_REPLY,
-                    reserved=0,
+                    layout_rev=self._get_layout_rev(session.slot),
                     echo_time_us=pkt.client_time_us,
                     server_seq=session.next_server_seq(),
                 )
@@ -511,7 +528,7 @@ class SlotManager:
                 reply = FeedbackPacket(
                     slot_index=255,
                     flags=FEEDBACK_FLAG_PING_REPLY,
-                    reserved=0,
+                    layout_rev=0,
                     echo_time_us=pkt.client_time_us,
                     server_seq=self._next_global_seq(),
                 )
@@ -563,7 +580,7 @@ class SlotManager:
                     led_g=session.lightbar[1],
                     led_b=session.lightbar[2],
                     flags=0,
-                    reserved=0,
+                    layout_rev=self._get_layout_rev(session.slot),
                     echo_time_us=0,
                     server_seq=session.next_server_seq(),
                 )
@@ -602,7 +619,7 @@ class SlotManager:
                 led_g=session.lightbar[1],
                 led_b=session.lightbar[2],
                 flags=0,
-                reserved=0,
+                layout_rev=self._get_layout_rev(session.slot),
                 echo_time_us=0,
                 server_seq=session.next_server_seq(),
             )
@@ -640,7 +657,7 @@ class SlotManager:
                     led_g=0,
                     led_b=0,
                     flags=FEEDBACK_FLAG_KICKED,
-                    reserved=0,
+                    layout_rev=0,
                     echo_time_us=0,
                     server_seq=session.next_server_seq(),
                 )
@@ -686,7 +703,7 @@ class SlotManager:
                                     led_g=session.lightbar[1],
                                     led_b=session.lightbar[2],
                                     flags=0,
-                                    reserved=0,
+                                    layout_rev=self._get_layout_rev(session.slot),
                                     echo_time_us=0,
                                     server_seq=session.next_server_seq(),
                                 ),
@@ -712,6 +729,39 @@ class SlotManager:
 
         for addr, pkt in feedbacks_to_send:
             self._emit_feedback(addr, pkt)
+
+    def push_layout_update(self, slot_index: Optional[int] = None) -> int:
+        """Immediately emit MSG_FEEDBACK with current layout_rev to one or all connected slots."""
+        to_send = []  # type: List[Tuple[Tuple[str, int], FeedbackPacket]]
+        with self._lock:
+            if slot_index is not None:
+                if 0 <= slot_index < self.max_slots:
+                    targets = [self._slots[slot_index]]
+                else:
+                    targets = []
+            else:
+                targets = list(self._slots)
+
+            for session in targets:
+                if not session.connected or session.addr is None:
+                    continue
+                pkt = FeedbackPacket(
+                    slot_index=session.slot,
+                    large_motor=session.rumble[0],
+                    small_motor=session.rumble[1],
+                    led_r=session.lightbar[0],
+                    led_g=session.lightbar[1],
+                    led_b=session.lightbar[2],
+                    flags=0,
+                    layout_rev=self._get_layout_rev(session.slot),
+                    echo_time_us=0,
+                    server_seq=session.next_server_seq(),
+                )
+                to_send.append((session.addr, pkt))
+
+        for addr, pkt in to_send:
+            self._emit_feedback(addr, pkt)
+        return len(to_send)
 
     def slots_used(self) -> int:
         with self._lock:

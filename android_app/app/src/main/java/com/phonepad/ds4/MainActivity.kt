@@ -23,6 +23,7 @@ import com.phonepad.ds4.haptics.RumbleEngine
 import com.phonepad.ds4.network.LanHostDiscoverer
 import com.phonepad.ds4.network.UdpGamepadClient
 import com.phonepad.ds4.protocol.PhonePadProtocol
+import com.phonepad.ds4.sensors.ControllerLayout
 import com.phonepad.ds4.sensors.ImuTracker
 import com.phonepad.ds4.ui.ConnectScreen
 import com.phonepad.ds4.ui.ControllerScreen
@@ -106,6 +107,9 @@ class MainActivity : ComponentActivity() {
             clientId = prefs.clientId,
             imuTracker = imuTracker,
             rumbleEngine = rumbleEngine,
+            onLayoutSynced = { host, rev, rawJson ->
+                prefs.saveCachedLayout(host, rev, rawJson)
+            },
         )
 
         displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
@@ -126,7 +130,23 @@ class MainActivity : ComponentActivity() {
                 val hosts by discoverer.hosts.collectAsState()
                 val scanning by discoverer.isScanning.collectAsState()
                 val telemetry by udpClient.telemetry.collectAsState()
+                val syncedLayout by udpClient.syncedLayout.collectAsState()
+                val syncedLayoutRev by udpClient.syncedLayoutRev.collectAsState()
                 val calStatus by imuTracker.calibrationStatus.collectAsState()
+
+                val effectiveImuLayout = if (settingsState.syncLayoutFromPc && syncedLayout != null) {
+                    if (syncedLayout!!.isWiiImuProfile) {
+                        ControllerLayout.WII_PORTRAIT
+                    } else {
+                        ControllerLayout.DS4_LANDSCAPE
+                    }
+                } else {
+                    settingsState.controllerLayout
+                }
+
+                LaunchedEffect(effectiveImuLayout) {
+                    imuTracker.controllerLayout = effectiveImuLayout
+                }
 
                 LaunchedEffect(inControllerMode) {
                     if (inControllerMode) {
@@ -143,6 +163,8 @@ class MainActivity : ComponentActivity() {
                         telemetry = telemetry,
                         settings = settingsState,
                         calibrationStatus = calStatus,
+                        syncedLayout = syncedLayout,
+                        syncedLayoutRev = syncedLayoutRev,
                         onInputChanged = { dpad, buttons, special, lx, ly, rx, ry, l2, r2,
                             f1Active, f1Id, f1X, f1Y, f2Active, f2Id, f2X, f2Y ->
                             udpClient.updateTouchState(
@@ -177,8 +199,8 @@ class MainActivity : ComponentActivity() {
                         onSelectLayout = { layout ->
                             applySettings(settingsState.copy(controllerLayout = layout))
                         },
-                        onConnect = { host, port ->
-                            connectToHost(host, port)
+                        onConnect = { host, port, httpPort ->
+                            connectToHost(host, port, httpPort)
                         },
                         onOpenSettings = { showSettings = true },
                     )
@@ -189,6 +211,8 @@ class MainActivity : ComponentActivity() {
                         settings = settingsState,
                         calibrationStatus = calStatus,
                         hasGyro = imuTracker.hasGyro,
+                        syncedLayout = syncedLayout,
+                        syncedLayoutRev = syncedLayoutRev,
                         onUpdateSettings = { updated ->
                             applySettings(updated)
                         },
@@ -241,15 +265,32 @@ class MainActivity : ComponentActivity() {
     private fun handlePairingIntent(intent: Intent?) {
         val dataStr = intent?.dataString ?: return
         val parsed = PhonePadProtocol.parsePairingUri(dataStr) ?: return
-        connectToHost(parsed.host, parsed.port)
+        val httpPort = if (parsed.host.equals(prefs.lastHost, ignoreCase = true)) {
+            prefs.lastHttpPort
+        } else {
+            PhonePadProtocol.DEFAULT_HTTP_PORT
+        }
+        connectToHost(parsed.host, parsed.port, httpPort)
     }
 
-    private fun connectToHost(host: String, port: Int) {
+    private fun connectToHost(
+        host: String,
+        port: Int,
+        httpPort: Int = PhonePadProtocol.DEFAULT_HTTP_PORT,
+    ) {
         statusBanner = null
         prefs.lastHost = host
         prefs.lastPort = port
+        prefs.lastHttpPort = httpPort
         updateDisplayRotation()
-        udpClient.connect(host, port)
+        val cached = prefs.loadCachedLayoutForHost(host)
+        udpClient.connect(
+            host = host,
+            port = port,
+            httpPort = httpPort,
+            cachedLayoutRev = cached?.first ?: 0,
+            cachedLayout = cached?.second,
+        )
         inControllerMode = true
     }
 
@@ -262,7 +303,13 @@ class MainActivity : ComponentActivity() {
     private fun applySettings(updated: ControllerSettings) {
         settingsState = updated
         prefs.saveSettings(updated)
-        imuTracker.controllerLayout = updated.controllerLayout
+        val activeSynced = if (updated.syncLayoutFromPc) udpClient.syncedLayout.value else null
+        imuTracker.controllerLayout = if (activeSynced != null) {
+            if (activeSynced.isWiiImuProfile) ControllerLayout.WII_PORTRAIT
+            else ControllerLayout.DS4_LANDSCAPE
+        } else {
+            updated.controllerLayout
+        }
         imuTracker.antiDriftEnabled = updated.antiDriftEnabled
         imuTracker.gyroMode = updated.gyroMode
         imuTracker.gyroSensitivity = updated.gyroSensitivity

@@ -28,6 +28,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.phonepad.ds4.data.ControllerSettings
+import com.phonepad.ds4.layout.SyncedLayoutSpec
 import com.phonepad.ds4.network.ConnectionTelemetry
 import com.phonepad.ds4.sensors.CalibrationStatus
 import com.phonepad.ds4.sensors.ControllerLayout
@@ -61,6 +63,8 @@ fun ControllerScreen(
     telemetry: ConnectionTelemetry,
     settings: ControllerSettings,
     calibrationStatus: CalibrationStatus,
+    syncedLayout: SyncedLayoutSpec? = null,
+    syncedLayoutRev: Int = 0,
     onInputChanged: (
         dpad: Int,
         buttonMask: Int,
@@ -87,23 +91,24 @@ fun ControllerScreen(
 ) {
     val context = LocalContext.current
     var showDisconnectDialog by remember { mutableStateOf(false) }
-    val isWiiMode = settings.controllerLayout == ControllerLayout.WII_PORTRAIT
+    val activeSyncedLayout = if (settings.syncLayoutFromPc) syncedLayout else null
+    val useSyncedLayout = activeSyncedLayout != null
+    val isWiiMode = !useSyncedLayout && settings.controllerLayout == ControllerLayout.WII_PORTRAIT
+    val lockPortrait = if (activeSyncedLayout != null) {
+        activeSyncedLayout.isPortrait
+    } else {
+        settings.controllerLayout == ControllerLayout.WII_PORTRAIT
+    }
 
     BackHandler {
         showDisconnectDialog = true
     }
 
-    // Lock fixed orientation per controller layout (Portrait for Wii Remote, Landscape for DS4;
-    // never sensor-rotates) + immersive edge-to-edge fullscreen + keep screen on.
-    DisposableEffect(settings.controllerLayout) {
+    // Keep screen on + immersive edge-to-edge fullscreen for the entire controller session.
+    DisposableEffect(Unit) {
         val activity = context as? Activity
         val window = activity?.window
         if (activity != null && window != null) {
-            activity.requestedOrientation = if (isWiiMode) {
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            }
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             WindowCompat.setDecorFitsSystemWindows(window, false)
             val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -122,12 +127,48 @@ fun ControllerScreen(
         }
     }
 
+    // Dynamically lock fixed orientation per active layout (never sensor-rotates).
+    LaunchedEffect(lockPortrait) {
+        val activity = context as? Activity
+        val window = activity?.window
+        if (activity != null && window != null) {
+            activity.requestedOrientation = if (lockPortrait) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(PhonePadColors.WarmObsidian),
     ) {
-        if (isWiiMode) {
+        if (activeSyncedLayout != null) {
+            // Full-bleed raw multi-touch PC-synced custom YAML controller surface
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    CustomLayoutTouchView(ctx).apply {
+                        analogDeadzone = settings.analogDeadzone
+                        layoutSpec = activeSyncedLayout
+                        setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
+                        this.onInputChanged = onInputChanged
+                        this.onTactileClick = onTactileClick
+                    }
+                },
+                update = { view ->
+                    view.analogDeadzone = settings.analogDeadzone
+                    view.layoutSpec = activeSyncedLayout
+                    view.setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
+                    view.onInputChanged = onInputChanged
+                    view.onTactileClick = onTactileClick
+                },
+            )
+        } else if (isWiiMode) {
             // Full-bleed raw multi-touch Portrait Wii Remote (emits DS4 internally)
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -259,8 +300,56 @@ fun ControllerScreen(
                 ),
             )
 
-            // Optional active gyro / Wii mode & Nunchuk quick toggle pills
-            if (isWiiMode) {
+            // Active PC-synced layout pill OR local Wii / gyro badge
+            if (activeSyncedLayout != null) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0x222DD4BF))
+                        .border(1.dp, Color(0x552DD4BF), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(PhonePadColors.MintPhosphor),
+                    )
+                    Text(
+                        text = "PC",
+                        style = MonoTelemetryStyle.copy(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = PhonePadColors.MintPhosphor,
+                        ),
+                    )
+                    Text(
+                        text = activeSyncedLayout.hudBadgeName,
+                        style = MonoTelemetryStyle.copy(
+                            fontSize = 9.sp,
+                            color = PhonePadColors.TextPrimary,
+                        ),
+                    )
+                }
+                if (activeSyncedLayout.isWiiImuProfile && settings.antiDriftEnabled && calibrationStatus.zuptActive) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0x262DD4BF))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = "0-DRIFT",
+                            style = MonoTelemetryStyle.copy(
+                                fontSize = 8.5.sp,
+                                color = PhonePadColors.MintPhosphor,
+                            ),
+                        )
+                    }
+                }
+            } else if (isWiiMode) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))

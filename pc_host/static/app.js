@@ -41,11 +41,67 @@
   const SPEC_PS       = 1 << 0;
   const SPEC_TP_CLICK = 1 << 1;
 
+  // Layout Designer Schema Constants (PROTOCOL_CONTRACT.md Section 5)
+  const VALID_TYPES = ['button', 'stick', 'dpad', 'trigger', 'touchpad'];
+  const VALID_BINDINGS = [
+    'dpad', 'left_stick', 'right_stick', 'touchpad',
+    'cross', 'circle', 'square', 'triangle',
+    'l1', 'r1', 'l2', 'r2', 'l3', 'r3',
+    'share', 'options', 'ps', 'touchpad_click',
+  ];
+  const VALID_GLYPHS = ['none', 'cross', 'circle', 'square', 'triangle', 'home'];
+  const VALID_SHAPES = ['circle', 'rect', 'pill', 'cross'];
+  const VALID_ACCENTS = ['default', 'vermilion', 'mint', 'emerald', 'coral', 'cobalt', 'orchid'];
+
+  const ACCENT_HEX = {
+    default: '#5B6270',
+    vermilion: '#FF5722',
+    mint: '#2DD4BF',
+    emerald: '#34D399',
+    coral: '#FB7185',
+    cobalt: '#60A5FA',
+    orchid: '#E879F9',
+  };
+
+  const TYPE_SHORT = {
+    button: 'BTN',
+    stick: 'STK',
+    dpad: 'DPD',
+    trigger: 'TRG',
+    touchpad: 'TP',
+  };
+
+  const GLYPH_DEFAULT_COLOR = {
+    triangle: '#34D399',
+    circle: '#FB7185',
+    cross: '#60A5FA',
+    square: '#E879F9',
+    home: '#EAECEF',
+  };
+
+  const QUICK_STAMP_TEMPLATES = {
+    triangle:       { type: 'button', binding: 'triangle', label: 'TRI', glyph: 'triangle', shape: 'circle', size: 0.14, height: 0.14, accent: 'emerald' },
+    circle:         { type: 'button', binding: 'circle', label: 'CIR', glyph: 'circle', shape: 'circle', size: 0.14, height: 0.14, accent: 'coral' },
+    cross:          { type: 'button', binding: 'cross', label: 'CRS', glyph: 'cross', shape: 'circle', size: 0.14, height: 0.14, accent: 'cobalt' },
+    square:         { type: 'button', binding: 'square', label: 'SQR', glyph: 'square', shape: 'circle', size: 0.14, height: 0.14, accent: 'orchid' },
+    l1:             { type: 'button', binding: 'l1', label: 'L1', glyph: 'none', shape: 'pill', size: 0.12, height: 0.09, accent: 'default' },
+    r1:             { type: 'button', binding: 'r1', label: 'R1', glyph: 'none', shape: 'pill', size: 0.12, height: 0.09, accent: 'default' },
+    l2:             { type: 'trigger', binding: 'l2', label: 'L2', glyph: 'none', shape: 'rect', size: 0.11, height: 0.14, accent: 'vermilion' },
+    r2:             { type: 'trigger', binding: 'r2', label: 'R2', glyph: 'none', shape: 'rect', size: 0.11, height: 0.14, accent: 'vermilion' },
+    l3:             { type: 'button', binding: 'l3', label: 'L3', glyph: 'none', shape: 'circle', size: 0.11, height: 0.11, accent: 'default' },
+    r3:             { type: 'button', binding: 'r3', label: 'R3', glyph: 'none', shape: 'circle', size: 0.11, height: 0.11, accent: 'default' },
+    share:          { type: 'button', binding: 'share', label: 'SHARE', glyph: 'none', shape: 'pill', size: 0.09, height: 0.07, accent: 'default' },
+    options:        { type: 'button', binding: 'options', label: 'OPT', glyph: 'none', shape: 'pill', size: 0.09, height: 0.07, accent: 'default' },
+    ps:             { type: 'button', binding: 'ps', label: 'PS', glyph: 'home', shape: 'circle', size: 0.11, height: 0.11, accent: 'vermilion' },
+    touchpad_click: { type: 'button', binding: 'touchpad_click', label: 'TP-CLK', glyph: 'none', shape: 'pill', size: 0.12, height: 0.08, accent: 'mint' },
+  };
+
   // ========================================================================
   // APPLICATION STATE
   // ========================================================================
 
   const appState = {
+    mode: 'bench', // 'bench' | 'designer'
     hostName: '--',
     udpPort: 42420,
     discoveryPort: 42421,
@@ -65,6 +121,28 @@
     dirtySlots: true,
     dirtyBench: true,
     dirtySparkline: true,
+    // Layout State
+    activeLayoutId: 'ds4_default',
+    activeLayoutName: 'DualShock 4 Classic',
+    layoutRev: 0,
+    slotLayoutOverrides: {},
+    layouts: [],
+    lastSlotLayoutSig: '',
+  };
+
+  const designerState = {
+    loadedId: null,
+    draft: null,
+    selectedCtrlIndex: -1,
+    viewMode: 'visual', // 'visual' | 'yaml'
+    snapGrid: true,
+    dirty: false,
+    yamlDirty: false,
+    isNewUnsaved: false,
+    saving: false,
+    dragState: null,
+    toastTimer: null,
+    externalSyncTimer: null,
   };
 
   function makeEmptySlot(index) {
@@ -126,6 +204,88 @@
     els.wsPill = byId('ws-pill');
     els.wsLed = byId('ws-led');
     els.wsText = byId('ws-text');
+
+    // Mode Switcher & Active Layout Header
+    els.modeBenchBtn = byId('mode-bench-btn');
+    els.modeDesignerBtn = byId('mode-designer-btn');
+    els.activeLayoutPill = byId('active-layout-pill');
+    els.activeLayoutName = byId('active-layout-name');
+    els.activeLayoutRev = byId('active-layout-rev');
+    els.benchView = byId('bench-view');
+    els.designerView = byId('designer-view');
+
+    // Designer Toolbar & Error Banner
+    els.designerLayoutSelect = byId('designer-layout-select');
+    els.designerBuiltinBadge = byId('designer-builtin-badge');
+    els.designerNewBtn = byId('designer-new-btn');
+    els.designerDupBtn = byId('designer-dup-btn');
+    els.designerDeleteBtn = byId('designer-delete-btn');
+    els.designerImportFile = byId('designer-import-file');
+    els.designerImportBtn = byId('designer-import-btn');
+    els.designerExportBtn = byId('designer-export-btn');
+    els.designerSaveBtn = byId('designer-save-btn');
+    els.designerNameInput = byId('designer-name-input');
+    els.designerIdInput = byId('designer-id-input');
+    els.orientLandscapeBtn = byId('orient-landscape-btn');
+    els.orientPortraitBtn = byId('orient-portrait-btn');
+    els.imuDs4Btn = byId('imu-ds4-btn');
+    els.imuWiiBtn = byId('imu-wii-btn');
+    els.designerGridBtn = byId('designer-grid-btn');
+    els.viewVisualBtn = byId('view-visual-btn');
+    els.viewYamlBtn = byId('view-yaml-btn');
+    els.designerErrorBanner = byId('designer-error-banner');
+    els.designerErrorText = byId('designer-error-text');
+    els.designerErrorClose = byId('designer-error-close');
+
+    // Designer Visual Workspace & Canvas
+    els.designerVisualWorkspace = byId('designer-visual-workspace');
+    els.designerYamlWorkspace = byId('designer-yaml-workspace');
+    els.designerLayersCount = byId('designer-layers-count');
+    els.designerLayersList = byId('designer-layers-list');
+    els.stageOrientLabel = byId('stage-orient-label');
+    els.stageCoordReadout = byId('stage-coord-readout');
+    els.stageCountReadout = byId('stage-count-readout');
+    els.stageGridCorner = byId('stage-grid-corner');
+    els.stageImuReadout = byId('stage-imu-readout');
+    els.phoneFrame = byId('phone-frame');
+    els.phoneSafeArea = byId('phone-safe-area');
+    els.phoneEmptyHint = byId('phone-empty-hint');
+    els.phoneControlsLayer = byId('phone-controls-layer');
+
+    // Designer Inspector
+    els.inspCtrlIdBadge = byId('insp-ctrl-id-badge');
+    els.inspectorEmpty = byId('inspector-empty');
+    els.inspectorForm = byId('inspector-form');
+    els.inspId = byId('insp-id');
+    els.inspBinding = byId('insp-binding');
+    els.inspType = byId('insp-type');
+    els.inspLabel = byId('insp-label');
+    els.inspGlyph = byId('insp-glyph');
+    els.inspShape = byId('insp-shape');
+    els.inspAccentSwatches = byId('insp-accent-swatches');
+    els.inspX = byId('insp-x');
+    els.inspXVal = byId('insp-x-val');
+    els.inspY = byId('insp-y');
+    els.inspYVal = byId('insp-y-val');
+    els.inspSize = byId('insp-size');
+    els.inspSizeVal = byId('insp-size-val');
+    els.inspSizeLabel = byId('insp-size-label');
+    els.inspHeightGroup = byId('insp-height-group');
+    els.inspHeight = byId('insp-height');
+    els.inspHeightVal = byId('insp-height-val');
+    els.inspDupBtn = byId('insp-dup-btn');
+    els.inspRemoveBtn = byId('insp-remove-btn');
+
+    // YAML Code Editor
+    els.yamlStatsReadout = byId('yaml-stats-readout');
+    els.yamlApplyBtn = byId('yaml-apply-btn');
+    els.yamlCopyBtn = byId('yaml-copy-btn');
+    els.designerYamlEditor = byId('designer-yaml-editor');
+
+    // Toast
+    els.toastBanner = byId('toast-banner');
+    els.toastLed = byId('toast-led');
+    els.toastText = byId('toast-text');
 
     els.onlineCounter = byId('online-counter');
     els.slotRack = byId('slot-rack');
@@ -386,10 +546,43 @@
       emptyBlock.appendChild(emptyLabel);
       emptyBlock.appendChild(emptyHint);
 
+      // Per-Slot Layout Override Selector
+      const layoutRow = document.createElement('div');
+      layoutRow.className = 'slot-layout-row';
+
+      const layoutLabel = document.createElement('span');
+      layoutLabel.className = 'slot-layout-label';
+      const overrideDot = document.createElement('span');
+      overrideDot.className = 'slot-override-dot';
+      const layoutKey = document.createElement('span');
+      layoutKey.className = 'engraved-key';
+      layoutKey.textContent = 'LAYOUT';
+      layoutLabel.appendChild(overrideDot);
+      layoutLabel.appendChild(layoutKey);
+
+      const layoutSelect = document.createElement('select');
+      layoutSelect.className = 'machined-select slot-layout-select';
+      layoutSelect.setAttribute('aria-label', `Controller layout for P${i + 1}`);
+      const defaultOpt = document.createElement('option');
+      defaultOpt.value = '__global__';
+      defaultOpt.textContent = `Global (${appState.activeLayoutName})`;
+      layoutSelect.appendChild(defaultOpt);
+
+      layoutSelect.addEventListener('click', (e) => e.stopPropagation());
+      layoutSelect.addEventListener('keydown', (e) => e.stopPropagation());
+      layoutSelect.addEventListener('change', (e) => {
+        e.stopPropagation();
+        activateSlotLayout(i, layoutSelect.value, layoutSelect);
+      });
+
+      layoutRow.appendChild(layoutLabel);
+      layoutRow.appendChild(layoutSelect);
+
       card.appendChild(lightbarWell);
       card.appendChild(topRow);
       card.appendChild(connectedWrap);
       card.appendChild(emptyBlock);
+      card.appendChild(layoutRow);
 
       const selectHandler = () => selectSlot(i, true);
       card.addEventListener('click', selectHandler);
@@ -419,6 +612,8 @@
         lossVal: lossCell.val,
         rumbleBtn,
         kickBtn,
+        layoutRow,
+        layoutSelect,
       });
     }
   }
@@ -499,6 +694,8 @@
     if (Array.isArray(data.slots)) {
       ingestSlots(data.slots, false);
     }
+
+    syncLayoutMetaFromServer(data);
 
     refreshQrCodes();
     flushRender();
@@ -696,6 +893,7 @@
         if (Array.isArray(msg.slots)) {
           ingestSlots(msg.slots, true);
         }
+        syncLayoutMetaFromServer(msg);
       } catch (_) {
         // Ignore malformed frame
       }
@@ -1347,7 +1545,1722 @@
     // Redraw sparkline cleanly on window resize
     window.addEventListener('resize', () => {
       appState.dirtySparkline = true;
+      if (appState.mode === 'designer' && designerState.viewMode === 'visual') {
+        renderDesignerCanvas();
+      }
     });
+
+    wireDesignerControls();
+  }
+
+  // ========================================================================
+  // CONSOLE MODE SWITCHER & LAYOUT API / PER-SLOT SYNC
+  // ========================================================================
+
+  function setConsoleMode(mode) {
+    const isDesigner = mode === 'designer';
+    appState.mode = isDesigner ? 'designer' : 'bench';
+
+    els.modeBenchBtn.classList.toggle('active', !isDesigner);
+    els.modeBenchBtn.setAttribute('aria-selected', !isDesigner ? 'true' : 'false');
+    els.modeDesignerBtn.classList.toggle('active', isDesigner);
+    els.modeDesignerBtn.setAttribute('aria-selected', isDesigner ? 'true' : 'false');
+
+    els.benchView.hidden = isDesigner;
+    els.designerView.hidden = !isDesigner;
+
+    if (isDesigner) {
+      if (!designerState.draft && appState.layouts.length > 0) {
+        loadLayoutIntoDesigner(appState.activeLayoutId || appState.layouts[0].id);
+      } else if (!designerState.draft) {
+        fetchLayouts();
+      }
+      requestAnimationFrame(() => {
+        if (designerState.viewMode === 'visual') {
+          renderDesignerCanvas();
+        }
+      });
+    } else {
+      appState.dirtySlots = true;
+      appState.dirtyBench = true;
+      appState.dirtySparkline = true;
+    }
+  }
+
+  function syncLayoutMetaFromServer(payload) {
+    if (!payload || typeof payload !== 'object') return;
+    let changed = false;
+    let revBumped = false;
+
+    if (typeof payload.active_layout_id === 'string' && payload.active_layout_id !== appState.activeLayoutId) {
+      appState.activeLayoutId = payload.active_layout_id;
+      changed = true;
+    }
+    if (typeof payload.active_layout_name === 'string' && payload.active_layout_name !== appState.activeLayoutName) {
+      appState.activeLayoutName = payload.active_layout_name;
+      changed = true;
+    }
+    if (typeof payload.layout_rev === 'number' && payload.layout_rev !== appState.layoutRev) {
+      if (appState.layoutRev > 0 && payload.layout_rev !== appState.layoutRev) {
+        revBumped = true;
+      }
+      appState.layoutRev = payload.layout_rev;
+      changed = true;
+    }
+    if (payload.slot_layout_overrides && typeof payload.slot_layout_overrides === 'object') {
+      const nextJson = JSON.stringify(payload.slot_layout_overrides);
+      const prevJson = JSON.stringify(appState.slotLayoutOverrides);
+      if (nextJson !== prevJson) {
+        appState.slotLayoutOverrides = { ...payload.slot_layout_overrides };
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      updateActiveLayoutHeader();
+      syncSlotLayoutSelects();
+    }
+
+    if (revBumped && !designerState.saving) {
+      clearTimeout(designerState.externalSyncTimer);
+      designerState.externalSyncTimer = setTimeout(() => {
+        fetchLayouts({ preserveDraft: true });
+      }, 350);
+    }
+  }
+
+  function updateActiveLayoutHeader() {
+    const matched = appState.layouts.find((l) => l.id === appState.activeLayoutId);
+    const displayName = matched ? matched.name : (appState.activeLayoutName || appState.activeLayoutId || 'DualShock 4 Classic');
+    appState.activeLayoutName = displayName;
+    if (els.activeLayoutName) els.activeLayoutName.textContent = displayName;
+    if (els.activeLayoutRev) els.activeLayoutRev.textContent = `REV #${appState.layoutRev}`;
+  }
+
+  function syncSlotLayoutSelects() {
+    const sig = JSON.stringify({
+      activeId: appState.activeLayoutId,
+      activeName: appState.activeLayoutName,
+      overrides: appState.slotLayoutOverrides,
+      ids: appState.layouts.map((l) => [l.id, l.name]),
+    });
+    if (sig === appState.lastSlotLayoutSig) return;
+    appState.lastSlotLayoutSig = sig;
+
+    for (let i = 0; i < slotRefs.length; i++) {
+      const ref = slotRefs[i];
+      if (!ref || !ref.layoutSelect) continue;
+      const sel = ref.layoutSelect;
+      const overrideId = appState.slotLayoutOverrides[String(i)] || '';
+      const targetVal = overrideId || '__global__';
+
+      sel.textContent = '';
+
+      const globalOpt = document.createElement('option');
+      globalOpt.value = '__global__';
+      globalOpt.textContent = `Global (${appState.activeLayoutName})`;
+      sel.appendChild(globalOpt);
+
+      for (const layout of appState.layouts) {
+        const opt = document.createElement('option');
+        opt.value = layout.id;
+        opt.textContent = layout.name;
+        sel.appendChild(opt);
+      }
+
+      sel.value = Array.from(sel.options).some((o) => o.value === targetVal) ? targetVal : '__global__';
+      ref.layoutRow.classList.toggle('is-overridden', Boolean(overrideId));
+    }
+  }
+
+  async function fetchLayouts(opts = {}) {
+    try {
+      const resp = await fetch('/api/layouts', { cache: 'no-store' });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+
+      if (Array.isArray(data.layouts)) {
+        appState.layouts = data.layouts.map(normalizeLayoutObject);
+      }
+      if (typeof data.active_id === 'string') {
+        appState.activeLayoutId = data.active_id;
+      }
+      if (typeof data.rev === 'number') {
+        appState.layoutRev = data.rev;
+      }
+      if (data.slot_overrides && typeof data.slot_overrides === 'object') {
+        appState.slotLayoutOverrides = { ...data.slot_overrides };
+      }
+
+      updateActiveLayoutHeader();
+      syncSlotLayoutSelects();
+      populateDesignerPresetSelect();
+
+      if (opts.loadId) {
+        loadLayoutIntoDesigner(opts.loadId);
+      } else if (!designerState.draft && appState.layouts.length > 0) {
+        loadLayoutIntoDesigner(appState.activeLayoutId || appState.layouts[0].id);
+      } else if (opts.preserveDraft && designerState.draft && !designerState.dirty && !designerState.isNewUnsaved) {
+        const refreshed = appState.layouts.find((l) => l.id === designerState.draft.id);
+        if (refreshed) {
+          loadLayoutIntoDesigner(refreshed.id);
+        }
+      }
+    } catch (_) {
+      // Retry lazily if server is starting up
+      if (appState.layouts.length === 0) {
+        setTimeout(() => fetchLayouts(opts), 3000);
+      }
+    }
+  }
+
+  async function activateSlotLayout(slotIndex, layoutId, selectEl) {
+    if (selectEl) selectEl.disabled = true;
+    try {
+      const resp = await fetch(`/api/layouts/${encodeURIComponent(layoutId)}/activate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slot: slotIndex }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || data.detail || `HTTP ${resp.status}`);
+      }
+      if (typeof data.rev === 'number') appState.layoutRev = data.rev;
+      if (typeof data.active_id === 'string') appState.activeLayoutId = data.active_id;
+      if (data.slot_overrides && typeof data.slot_overrides === 'object') {
+        appState.slotLayoutOverrides = { ...data.slot_overrides };
+      }
+      appState.lastSlotLayoutSig = '';
+      updateActiveLayoutHeader();
+      syncSlotLayoutSelects();
+
+      const chosen = appState.layouts.find((l) => l.id === layoutId);
+      const label = layoutId === '__global__' ? 'GLOBAL' : (chosen ? chosen.name : layoutId);
+      showToast(`P${slotIndex + 1} -> ${label} (REV #${appState.layoutRev})`, 'success');
+    } catch (err) {
+      appState.lastSlotLayoutSig = '';
+      syncSlotLayoutSelects();
+      showToast(`SLOT P${slotIndex + 1} LAYOUT FAILED: ${err.message}`, 'error');
+    } finally {
+      if (selectEl) selectEl.disabled = false;
+    }
+  }
+
+  // ========================================================================
+  // LAYOUT DESIGNER RUNTIME
+  // ========================================================================
+
+  function wireDesignerControls() {
+    // Top bar mode switcher & layout status pill
+    els.modeBenchBtn.addEventListener('click', () => setConsoleMode('bench'));
+    els.modeDesignerBtn.addEventListener('click', () => setConsoleMode('designer'));
+    els.activeLayoutPill.addEventListener('click', () => setConsoleMode('designer'));
+
+    // Preset selector & CRUD toolbar
+    els.designerLayoutSelect.addEventListener('change', () => {
+      const id = els.designerLayoutSelect.value;
+      if (id) loadLayoutIntoDesigner(id);
+    });
+    els.designerNewBtn.addEventListener('click', createNewLayout);
+    els.designerDupBtn.addEventListener('click', duplicateCurrentLayout);
+    els.designerDeleteBtn.addEventListener('click', deleteCurrentLayout);
+    els.designerImportBtn.addEventListener('click', () => els.designerImportFile.click());
+    els.designerImportFile.addEventListener('change', handleYamlFileImport);
+    els.designerExportBtn.addEventListener('click', exportCurrentYaml);
+    els.designerSaveBtn.addEventListener('click', saveAndPushLayout);
+    els.designerErrorClose.addEventListener('click', clearDesignerError);
+
+    // Metadata inputs
+    els.designerNameInput.addEventListener('input', () => {
+      if (!designerState.draft) return;
+      designerState.draft.name = els.designerNameInput.value;
+      if (designerState.isNewUnsaved && !designerState.draft.builtin) {
+        const autoSlug = slugifyId(designerState.draft.name);
+        if (autoSlug) {
+          designerState.draft.id = autoSlug;
+          els.designerIdInput.value = autoSlug;
+        }
+      }
+      markDesignerDirty();
+    });
+
+    els.designerIdInput.addEventListener('input', () => {
+      if (!designerState.draft || designerState.draft.builtin) return;
+      designerState.draft.id = slugifyId(els.designerIdInput.value);
+      markDesignerDirty();
+    });
+    els.designerIdInput.addEventListener('blur', () => {
+      if (!designerState.draft) return;
+      if (!designerState.draft.id) {
+        designerState.draft.id = makeUniqueLayoutId('custom_layout');
+      }
+      els.designerIdInput.value = designerState.draft.id;
+    });
+
+    // Orientation & IMU switches
+    els.orientLandscapeBtn.addEventListener('click', () => setDraftOrientation('landscape'));
+    els.orientPortraitBtn.addEventListener('click', () => setDraftOrientation('portrait'));
+    els.imuDs4Btn.addEventListener('click', () => setDraftImuProfile('ds4_landscape'));
+    els.imuWiiBtn.addEventListener('click', () => setDraftImuProfile('wii_portrait'));
+
+    // Grid Snap toggle
+    els.designerGridBtn.addEventListener('click', () => {
+      designerState.snapGrid = !designerState.snapGrid;
+      els.designerGridBtn.classList.toggle('is-on', designerState.snapGrid);
+      els.designerGridBtn.setAttribute('aria-pressed', designerState.snapGrid ? 'true' : 'false');
+      els.designerGridBtn.textContent = designerState.snapGrid ? 'GRID 2%' : 'GRID OFF';
+      els.phoneSafeArea.classList.toggle('show-grid', designerState.snapGrid);
+      els.stageGridCorner.textContent = designerState.snapGrid ? 'SNAP 0.02' : 'SNAP FREE';
+    });
+
+    // Visual Canvas vs YAML Code bi-directional toggle
+    els.viewVisualBtn.addEventListener('click', () => setDesignerViewMode('visual'));
+    els.viewYamlBtn.addEventListener('click', () => setDesignerViewMode('yaml'));
+
+    // Left Palette: primary module add buttons
+    document.querySelectorAll('[data-add-module]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        addPaletteModule(btn.dataset.addModule);
+      });
+    });
+
+    // Left Palette: quick stamp DS4 buttons
+    document.querySelectorAll('[data-quick-stamp]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        addQuickStamp(btn.dataset.quickStamp);
+      });
+    });
+
+    // Canvas empty-space click deselects
+    els.phoneSafeArea.addEventListener('pointerdown', (e) => {
+      if (e.target === els.phoneSafeArea || e.target === els.phoneControlsLayer) {
+        selectControl(-1);
+      }
+    });
+
+    // Pointer move / up for smooth direct manipulation
+    window.addEventListener('pointermove', handleCanvasPointerMove);
+    window.addEventListener('pointerup', handleCanvasPointerUp);
+    window.addEventListener('pointercancel', handleCanvasPointerUp);
+
+    // ResizeObserver for exact WYSIWYG parity when frame size changes
+    if (typeof ResizeObserver === 'function' && els.phoneSafeArea) {
+      const ro = new ResizeObserver(() => {
+        if (appState.mode === 'designer' && designerState.viewMode === 'visual' && !designerState.dragState) {
+          renderDesignerCanvas();
+        }
+      });
+      ro.observe(els.phoneSafeArea);
+    }
+
+    // Inspector live property bindings
+    els.inspId.addEventListener('input', () => {
+      const ctrl = getSelectedControl();
+      if (!ctrl) return;
+      ctrl.id = slugifyId(els.inspId.value) || ctrl.id;
+      els.inspCtrlIdBadge.textContent = ctrl.id;
+      markDesignerDirty();
+      renderDesignerLayers();
+    });
+
+    els.inspBinding.addEventListener('change', () => {
+      const ctrl = getSelectedControl();
+      if (!ctrl) return;
+      ctrl.binding = els.inspBinding.value;
+      markDesignerDirty();
+      renderDesignerLayers();
+      renderDesignerCanvas();
+    });
+
+    els.inspType.addEventListener('change', () => {
+      const ctrl = getSelectedControl();
+      if (!ctrl) return;
+      ctrl.type = els.inspType.value;
+      if (ctrl.type === 'dpad') {
+        ctrl.shape = 'cross';
+      } else if (ctrl.type === 'stick') {
+        ctrl.shape = 'circle';
+      } else if (ctrl.type === 'trigger' || ctrl.type === 'touchpad') {
+        ctrl.shape = 'rect';
+      }
+      markDesignerDirty();
+      renderDesignerInspector();
+      renderDesignerLayers();
+      renderDesignerCanvas();
+    });
+
+    els.inspLabel.addEventListener('input', () => {
+      const ctrl = getSelectedControl();
+      if (!ctrl) return;
+      ctrl.label = els.inspLabel.value;
+      markDesignerDirty();
+      renderDesignerLayers();
+      renderDesignerCanvas();
+    });
+
+    els.inspGlyph.addEventListener('change', () => {
+      const ctrl = getSelectedControl();
+      if (!ctrl) return;
+      ctrl.glyph = els.inspGlyph.value;
+      markDesignerDirty();
+      renderDesignerCanvas();
+    });
+
+    els.inspShape.addEventListener('change', () => {
+      const ctrl = getSelectedControl();
+      if (!ctrl) return;
+      ctrl.shape = els.inspShape.value;
+      markDesignerDirty();
+      renderDesignerInspector();
+      renderDesignerCanvas();
+    });
+
+    els.inspAccentSwatches.querySelectorAll('[data-accent]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ctrl = getSelectedControl();
+        if (!ctrl) return;
+        ctrl.accent = btn.dataset.accent;
+        markDesignerDirty();
+        renderDesignerInspector();
+        renderDesignerLayers();
+        renderDesignerCanvas();
+      });
+    });
+
+    const wireSlider = (inputEl, valEl, prop, min, max) => {
+      inputEl.addEventListener('input', () => {
+        const ctrl = getSelectedControl();
+        if (!ctrl) return;
+        const v = roundCoord(clamp(parseFloat(inputEl.value) || 0, min, max));
+        ctrl[prop] = v;
+        if (prop === 'size' && isSquareControl(ctrl)) {
+          ctrl.height = v;
+        }
+        valEl.textContent = v.toFixed(2);
+        markDesignerDirty();
+        renderDesignerCanvas();
+        updateStageCoordReadout();
+      });
+    };
+
+    wireSlider(els.inspX, els.inspXVal, 'x', 0.02, 0.98);
+    wireSlider(els.inspY, els.inspYVal, 'y', 0.02, 0.98);
+    wireSlider(els.inspSize, els.inspSizeVal, 'size', 0.04, 0.85);
+    wireSlider(els.inspHeight, els.inspHeightVal, 'height', 0.04, 0.85);
+
+    els.inspDupBtn.addEventListener('click', duplicateSelectedControl);
+    els.inspRemoveBtn.addEventListener('click', removeSelectedControl);
+
+    // YAML Code Editor events
+    els.designerYamlEditor.addEventListener('input', () => {
+      designerState.yamlDirty = true;
+      markDesignerDirty();
+      updateYamlStats();
+    });
+    els.designerYamlEditor.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const ta = els.designerYamlEditor;
+        const start = ta.selectionStart;
+        const end = ta.selectionEnd;
+        ta.value = `${ta.value.slice(0, start)}  ${ta.value.slice(end)}`;
+        ta.selectionStart = ta.selectionEnd = start + 2;
+        designerState.yamlDirty = true;
+        markDesignerDirty();
+      }
+    });
+
+    els.yamlApplyBtn.addEventListener('click', () => {
+      if (applyYamlEditorToDraft()) {
+        setDesignerViewMode('visual');
+        showToast('YAML SYNCED TO VISUAL CANVAS', 'success');
+      }
+    });
+    els.yamlCopyBtn.addEventListener('click', () => {
+      copyTextWithFeedback(els.designerYamlEditor.value, els.yamlCopyBtn, 'COPY YAML');
+    });
+
+    // Keyboard nudging / delete / duplicate on Visual Canvas
+    window.addEventListener('keydown', handleDesignerKeydown);
+  }
+
+  function populateDesignerPresetSelect() {
+    const sel = els.designerLayoutSelect;
+    if (!sel) return;
+    sel.textContent = '';
+
+    for (const layout of appState.layouts) {
+      const opt = document.createElement('option');
+      opt.value = layout.id;
+      const suffix = layout.builtin ? ' [BUILT-IN]' : ' [CUSTOM]';
+      const activeMark = layout.id === appState.activeLayoutId ? '★ ' : '';
+      opt.textContent = `${activeMark}${layout.name}${suffix}`;
+      sel.appendChild(opt);
+    }
+
+    if (designerState.isNewUnsaved && designerState.draft) {
+      const draftOpt = document.createElement('option');
+      draftOpt.value = '__unsaved__';
+      draftOpt.textContent = `● ${designerState.draft.name || 'Untitled Layout'} [UNSAVED]`;
+      sel.appendChild(draftOpt);
+      sel.value = '__unsaved__';
+    } else if (designerState.loadedId && Array.from(sel.options).some((o) => o.value === designerState.loadedId)) {
+      sel.value = designerState.loadedId;
+    }
+  }
+
+  function loadLayoutIntoDesigner(layoutId) {
+    const found = appState.layouts.find((l) => l.id === layoutId) || appState.layouts[0];
+    if (!found) return;
+
+    clearDesignerError();
+    designerState.loadedId = found.id;
+    designerState.draft = deepCloneLayout(found);
+    designerState.isNewUnsaved = false;
+    designerState.dirty = false;
+    designerState.yamlDirty = false;
+    designerState.selectedCtrlIndex = designerState.draft.controls.length > 0 ? 0 : -1;
+
+    syncDesignerToolbarFromDraft();
+    els.designerYamlEditor.value = found.yaml && found.yaml.trim()
+      ? found.yaml
+      : layoutToYaml(designerState.draft);
+    updateYamlStats();
+
+    renderDesignerAll();
+  }
+
+  function createNewLayout() {
+    clearDesignerError();
+    const id = makeUniqueLayoutId('custom_layout');
+    designerState.loadedId = null;
+    designerState.isNewUnsaved = true;
+    designerState.dirty = true;
+    designerState.yamlDirty = false;
+    designerState.draft = {
+      id,
+      name: 'Custom Layout',
+      orientation: 'landscape',
+      imu_profile: 'ds4_landscape',
+      description: 'Custom tactile controller layout',
+      builtin: false,
+      controls: [],
+    };
+    designerState.selectedCtrlIndex = -1;
+
+    syncDesignerToolbarFromDraft();
+    els.designerYamlEditor.value = layoutToYaml(designerState.draft);
+    updateYamlStats();
+    setDesignerViewMode('visual', true);
+    renderDesignerAll();
+    els.designerNameInput.focus();
+    els.designerNameInput.select();
+    showToast('NEW BLANK LAYOUT READY', 'info');
+  }
+
+  function duplicateCurrentLayout() {
+    if (!designerState.draft) return;
+    if (designerState.viewMode === 'yaml' && designerState.yamlDirty) {
+      if (!applyYamlEditorToDraft()) return;
+    }
+
+    clearDesignerError();
+    const copy = deepCloneLayout(designerState.draft);
+    copy.id = makeUniqueLayoutId(`${copy.id || 'layout'}_copy`);
+    copy.name = `${copy.name || 'Layout'} Copy`;
+    copy.builtin = false;
+
+    designerState.loadedId = null;
+    designerState.isNewUnsaved = true;
+    designerState.dirty = true;
+    designerState.yamlDirty = false;
+    designerState.draft = copy;
+    designerState.selectedCtrlIndex = copy.controls.length > 0 ? 0 : -1;
+
+    syncDesignerToolbarFromDraft();
+    els.designerYamlEditor.value = layoutToYaml(copy);
+    updateYamlStats();
+    renderDesignerAll();
+    showToast(`DUPLICATED AS "${copy.name}"`, 'info');
+  }
+
+  async function deleteCurrentLayout() {
+    if (!designerState.draft || designerState.draft.builtin || designerState.isNewUnsaved) return;
+    const targetId = designerState.draft.id;
+    const targetName = designerState.draft.name || targetId;
+    if (!window.confirm(`Delete custom layout "${targetName}" (${targetId}.yaml)?`)) return;
+
+    els.designerDeleteBtn.disabled = true;
+    try {
+      const resp = await fetch(`/api/layouts/${encodeURIComponent(targetId)}`, { method: 'DELETE' });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || data.detail || `HTTP ${resp.status}`);
+      }
+      showToast(`DELETED "${targetName}"`, 'success');
+      designerState.draft = null;
+      await fetchLayouts({ loadId: data.active_id || undefined });
+    } catch (err) {
+      showDesignerError(`Delete failed: ${err.message}`);
+    } finally {
+      syncDesignerToolbarFromDraft();
+    }
+  }
+
+  async function handleYamlFileImport(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const parsed = parseLayoutYaml(text);
+      parsed.builtin = false;
+      if (!parsed.id) {
+        const stem = file.name.replace(/\.(ya?ml)$/i, '');
+        parsed.id = slugifyId(stem) || makeUniqueLayoutId('imported_layout');
+      }
+      clearDesignerError();
+      designerState.draft = parsed;
+      designerState.loadedId = null;
+      designerState.isNewUnsaved = true;
+      designerState.dirty = true;
+      designerState.yamlDirty = false;
+      designerState.selectedCtrlIndex = parsed.controls.length > 0 ? 0 : -1;
+
+      els.designerYamlEditor.value = text;
+      updateYamlStats();
+      syncDesignerToolbarFromDraft();
+      renderDesignerAll();
+      showToast(`IMPORTED ${file.name} — CLICK SAVE & PUSH`, 'success');
+    } catch (err) {
+      showDesignerError(`Import YAML error: ${err.message}`);
+    }
+  }
+
+  function exportCurrentYaml() {
+    if (!designerState.draft) return;
+    const yamlText = designerState.viewMode === 'yaml'
+      ? els.designerYamlEditor.value
+      : layoutToYaml(designerState.draft);
+
+    const filename = `${slugifyId(designerState.draft.id) || 'phonepad_layout'}.yaml`;
+    const blob = new Blob([yamlText], { type: 'text/yaml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`EXPORTED ${filename}`, 'info');
+  }
+
+  async function saveAndPushLayout() {
+    if (!designerState.draft || designerState.saving) return;
+    clearDesignerError();
+
+    let payload;
+    if (designerState.viewMode === 'yaml') {
+      const rawYaml = els.designerYamlEditor.value;
+      if (!rawYaml.trim()) {
+        showDesignerError('YAML source cannot be empty.');
+        return;
+      }
+      payload = { yaml: rawYaml, activate: true, slot: null };
+    } else {
+      const cleanId = slugifyId(designerState.draft.id || els.designerIdInput.value);
+      if (!cleanId) {
+        showDesignerError('Layout ID must contain at least one letter or digit.');
+        return;
+      }
+      designerState.draft.id = cleanId;
+      els.designerIdInput.value = cleanId;
+      payload = {
+        layout: buildLayoutPayload(designerState.draft),
+        activate: true,
+        slot: null,
+      };
+    }
+
+    designerState.saving = true;
+    const origBtnHtml = els.designerSaveBtn.innerHTML;
+    els.designerSaveBtn.disabled = true;
+    els.designerSaveBtn.textContent = 'PUSHING…';
+
+    try {
+      const resp = await fetch('/api/layouts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.ok === false) {
+        throw new Error(data.error || data.detail || `Server rejected layout (HTTP ${resp.status})`);
+      }
+
+      const savedLayout = data.layout ? normalizeLayoutObject(data.layout) : deepCloneLayout(designerState.draft);
+      const rev = typeof data.rev === 'number' ? data.rev : appState.layoutRev + 1;
+      appState.layoutRev = rev;
+      appState.activeLayoutId = savedLayout.id;
+      appState.activeLayoutName = savedLayout.name;
+
+      designerState.loadedId = savedLayout.id;
+      designerState.draft = deepCloneLayout(savedLayout);
+      designerState.isNewUnsaved = false;
+      designerState.dirty = false;
+      designerState.yamlDirty = false;
+      if (designerState.selectedCtrlIndex >= savedLayout.controls.length) {
+        designerState.selectedCtrlIndex = savedLayout.controls.length - 1;
+      }
+
+      if (typeof data.yaml === 'string') {
+        els.designerYamlEditor.value = data.yaml;
+      } else {
+        els.designerYamlEditor.value = layoutToYaml(savedLayout);
+      }
+      updateYamlStats();
+
+      // Refresh complete layout catalog so dropdowns & rack reflect saved layout
+      await fetchLayouts({ loadId: savedLayout.id });
+      showToast(`PUSHED REV #${rev} TO PHONES`, 'success');
+    } catch (err) {
+      showDesignerError(err.message || 'Failed to save layout');
+      showToast('SAVE FAILED — CHECK VALIDATION ERROR', 'error');
+    } finally {
+      designerState.saving = false;
+      els.designerSaveBtn.disabled = false;
+      els.designerSaveBtn.innerHTML = origBtnHtml;
+    }
+  }
+
+  function setDraftOrientation(orientation) {
+    if (!designerState.draft) return;
+    designerState.draft.orientation = orientation === 'portrait' ? 'portrait' : 'landscape';
+    markDesignerDirty();
+    syncDesignerToolbarFromDraft();
+    renderDesignerCanvas();
+  }
+
+  function setDraftImuProfile(profile) {
+    if (!designerState.draft) return;
+    designerState.draft.imu_profile = profile === 'wii_portrait' ? 'wii_portrait' : 'ds4_landscape';
+    markDesignerDirty();
+    syncDesignerToolbarFromDraft();
+    els.stageImuReadout.textContent = `IMU: ${designerState.draft.imu_profile.toUpperCase()}`;
+  }
+
+  function setDesignerViewMode(viewMode, force = false) {
+    const toYaml = viewMode === 'yaml';
+    if (!force && designerState.viewMode === viewMode) return;
+
+    if (toYaml) {
+      clearDesignerError();
+      if (designerState.draft && (!designerState.yamlDirty || force)) {
+        els.designerYamlEditor.value = layoutToYaml(designerState.draft);
+        designerState.yamlDirty = false;
+      }
+      updateYamlStats();
+    } else if (!force && designerState.yamlDirty) {
+      if (!applyYamlEditorToDraft()) {
+        return; // Keep user in YAML mode so they can fix syntax error
+      }
+    }
+
+    designerState.viewMode = toYaml ? 'yaml' : 'visual';
+    els.viewVisualBtn.classList.toggle('active', !toYaml);
+    els.viewVisualBtn.setAttribute('aria-selected', !toYaml ? 'true' : 'false');
+    els.viewYamlBtn.classList.toggle('active', toYaml);
+    els.viewYamlBtn.setAttribute('aria-selected', toYaml ? 'true' : 'false');
+
+    els.designerVisualWorkspace.hidden = toYaml;
+    els.designerYamlWorkspace.hidden = !toYaml;
+
+    if (!toYaml) {
+      requestAnimationFrame(() => renderDesignerAll());
+    }
+  }
+
+  function applyYamlEditorToDraft() {
+    try {
+      const parsed = parseLayoutYaml(els.designerYamlEditor.value);
+      const prevBuiltin = designerState.draft ? Boolean(designerState.draft.builtin && parsed.id === designerState.draft.id) : false;
+      parsed.builtin = prevBuiltin;
+      designerState.draft = parsed;
+      designerState.yamlDirty = false;
+      if (designerState.selectedCtrlIndex >= parsed.controls.length) {
+        designerState.selectedCtrlIndex = parsed.controls.length - 1;
+      }
+      clearDesignerError();
+      syncDesignerToolbarFromDraft();
+      renderDesignerAll();
+      return true;
+    } catch (err) {
+      showDesignerError(`YAML Parse Error: ${err.message}`);
+      return false;
+    }
+  }
+
+  function syncDesignerToolbarFromDraft() {
+    const d = designerState.draft;
+    if (!d) return;
+
+    populateDesignerPresetSelect();
+
+    els.designerNameInput.value = d.name || '';
+    els.designerIdInput.value = d.id || '';
+    els.designerIdInput.readOnly = Boolean(d.builtin);
+
+    const badge = els.designerBuiltinBadge;
+    badge.className = 'layout-kind-badge mono-val';
+    if (designerState.dirty || designerState.isNewUnsaved) {
+      badge.textContent = designerState.isNewUnsaved ? 'UNSAVED' : 'MODIFIED';
+      badge.classList.add('is-dirty');
+    } else if (d.builtin) {
+      badge.textContent = 'BUILT-IN';
+    } else {
+      badge.textContent = 'CUSTOM';
+      badge.classList.add('is-custom');
+    }
+
+    els.designerDeleteBtn.disabled = Boolean(d.builtin || designerState.isNewUnsaved);
+
+    const isPortrait = d.orientation === 'portrait';
+    els.orientLandscapeBtn.classList.toggle('active', !isPortrait);
+    els.orientLandscapeBtn.setAttribute('aria-pressed', !isPortrait ? 'true' : 'false');
+    els.orientPortraitBtn.classList.toggle('active', isPortrait);
+    els.orientPortraitBtn.setAttribute('aria-pressed', isPortrait ? 'true' : 'false');
+
+    const isWii = d.imu_profile === 'wii_portrait';
+    els.imuDs4Btn.classList.toggle('active', !isWii);
+    els.imuDs4Btn.setAttribute('aria-pressed', !isWii ? 'true' : 'false');
+    els.imuWiiBtn.classList.toggle('active', isWii);
+    els.imuWiiBtn.setAttribute('aria-pressed', isWii ? 'true' : 'false');
+
+    els.stageOrientLabel.textContent = isPortrait ? '9:19.5 PORTRAIT' : '19.5:9 LANDSCAPE';
+    els.stageImuReadout.textContent = `IMU: ${(d.imu_profile || 'ds4_landscape').toUpperCase()}`;
+  }
+
+  function markDesignerDirty() {
+    designerState.dirty = true;
+    if (designerState.viewMode === 'visual' && designerState.draft) {
+      els.designerYamlEditor.value = layoutToYaml(designerState.draft);
+      designerState.yamlDirty = false;
+      updateYamlStats();
+    }
+    syncDesignerToolbarFromDraft();
+  }
+
+  function updateYamlStats() {
+    const val = els.designerYamlEditor.value || '';
+    const lines = val ? val.split('\n').length : 0;
+    els.yamlStatsReadout.textContent = `${lines} LINES`;
+  }
+
+  function showDesignerError(message) {
+    els.designerErrorText.textContent = message;
+    els.designerErrorBanner.hidden = false;
+  }
+
+  function clearDesignerError() {
+    els.designerErrorBanner.hidden = true;
+    els.designerErrorText.textContent = '';
+  }
+
+  // ========================================================================
+  // PALETTE MODULE INSERTION & CONTROL CRUD
+  // ========================================================================
+
+  function addPaletteModule(kind) {
+    if (!designerState.draft) return;
+    const ctrls = designerState.draft.controls;
+    const usedBindings = new Set(ctrls.map((c) => c.binding));
+    let spec;
+
+    if (kind === 'button') {
+      const btnOrder = ['cross', 'circle', 'square', 'triangle', 'l1', 'r1', 'share', 'options', 'ps', 'l3', 'r3', 'touchpad_click', 'l2', 'r2'];
+      const nextBinding = btnOrder.find((b) => !usedBindings.has(b)) || 'cross';
+      spec = { ...QUICK_STAMP_TEMPLATES[nextBinding] };
+    } else if (kind === 'stick') {
+      const binding = !usedBindings.has('left_stick') ? 'left_stick' : 'right_stick';
+      spec = {
+        type: 'stick',
+        binding,
+        label: binding === 'left_stick' ? 'L-STK' : 'R-STK',
+        glyph: 'none',
+        shape: 'circle',
+        size: 0.24,
+        height: 0.24,
+        accent: 'vermilion',
+      };
+    } else if (kind === 'dpad') {
+      spec = {
+        type: 'dpad',
+        binding: 'dpad',
+        label: 'D-PAD',
+        glyph: 'none',
+        shape: 'cross',
+        size: 0.24,
+        height: 0.24,
+        accent: 'default',
+      };
+    } else if (kind === 'trigger') {
+      const binding = !usedBindings.has('l2') ? 'l2' : 'r2';
+      spec = {
+        type: 'trigger',
+        binding,
+        label: binding.toUpperCase(),
+        glyph: 'none',
+        shape: 'rect',
+        size: 0.12,
+        height: 0.16,
+        accent: 'vermilion',
+      };
+    } else if (kind === 'touchpad') {
+      spec = {
+        type: 'touchpad',
+        binding: 'touchpad',
+        label: 'TOUCHPAD',
+        glyph: 'none',
+        shape: 'rect',
+        size: 0.28,
+        height: 0.22,
+        accent: 'mint',
+      };
+    } else {
+      return;
+    }
+
+    insertNewControl(spec);
+  }
+
+  function addQuickStamp(bindingKey) {
+    if (!designerState.draft) return;
+    const tpl = QUICK_STAMP_TEMPLATES[bindingKey];
+    if (!tpl) return;
+    insertNewControl({ ...tpl });
+  }
+
+  function insertNewControl(spec) {
+    const ctrls = designerState.draft.controls;
+    // Slight cascade offset if something already sits at exact center
+    let x = 0.50;
+    let y = 0.50;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const collides = ctrls.some((c) => Math.abs(c.x - x) < 0.025 && Math.abs(c.y - y) < 0.025);
+      if (!collides) break;
+      x = clamp(roundCoord(x + 0.04), 0.1, 0.9);
+      y = clamp(roundCoord(y + 0.04), 0.1, 0.9);
+    }
+
+    const ctrl = normalizeControl({
+      ...spec,
+      id: makeUniqueControlId(spec.binding || spec.type || 'ctrl'),
+      x: maybeSnap(x),
+      y: maybeSnap(y),
+    });
+
+    ctrls.push(ctrl);
+    designerState.selectedCtrlIndex = ctrls.length - 1;
+    markDesignerDirty();
+    renderDesignerAll();
+  }
+
+  function duplicateSelectedControl() {
+    const ctrl = getSelectedControl();
+    if (!ctrl || !designerState.draft) return;
+
+    const copy = normalizeControl({
+      ...ctrl,
+      id: makeUniqueControlId(ctrl.id || ctrl.binding),
+      x: maybeSnap(clamp(ctrl.x + 0.04, 0.04, 0.96)),
+      y: maybeSnap(clamp(ctrl.y + 0.04, 0.04, 0.96)),
+    });
+    designerState.draft.controls.push(copy);
+    designerState.selectedCtrlIndex = designerState.draft.controls.length - 1;
+    markDesignerDirty();
+    renderDesignerAll();
+  }
+
+  function removeSelectedControl() {
+    if (!designerState.draft || designerState.selectedCtrlIndex < 0) return;
+    designerState.draft.controls.splice(designerState.selectedCtrlIndex, 1);
+    if (designerState.selectedCtrlIndex >= designerState.draft.controls.length) {
+      designerState.selectedCtrlIndex = designerState.draft.controls.length - 1;
+    }
+    markDesignerDirty();
+    renderDesignerAll();
+  }
+
+  function selectControl(index) {
+    if (!designerState.draft) return;
+    const validIdx = index >= 0 && index < designerState.draft.controls.length ? index : -1;
+    designerState.selectedCtrlIndex = validIdx;
+    renderDesignerLayers();
+    renderDesignerInspector();
+    renderDesignerCanvas();
+  }
+
+  function getSelectedControl() {
+    if (!designerState.draft) return null;
+    const idx = designerState.selectedCtrlIndex;
+    if (idx < 0 || idx >= designerState.draft.controls.length) return null;
+    return designerState.draft.controls[idx];
+  }
+
+  // ========================================================================
+  // VISUAL CANVAS RENDERER (TRUE WYSIWYG ANDROID PARITY)
+  // ========================================================================
+
+  function renderDesignerAll() {
+    renderDesignerLayers();
+    renderDesignerInspector();
+    renderDesignerCanvas();
+  }
+
+  function renderDesignerLayers() {
+    const list = els.designerLayersList;
+    if (!list || !designerState.draft) return;
+    const ctrls = designerState.draft.controls;
+
+    els.designerLayersCount.textContent = `${ctrls.length} CTRL`;
+    list.textContent = '';
+
+    if (ctrls.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'layers-empty';
+      empty.textContent = 'NO CONTROLS YET';
+      list.appendChild(empty);
+      return;
+    }
+
+    ctrls.forEach((ctrl, idx) => {
+      const item = document.createElement('div');
+      item.className = 'layer-item' + (idx === designerState.selectedCtrlIndex ? ' is-selected' : '');
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', idx === designerState.selectedCtrlIndex ? 'true' : 'false');
+
+      const left = document.createElement('div');
+      left.className = 'layer-left';
+
+      const dot = document.createElement('span');
+      dot.className = 'layer-dot';
+      dot.style.backgroundColor = ACCENT_HEX[ctrl.accent] || ACCENT_HEX.default;
+
+      const typeTag = document.createElement('span');
+      typeTag.className = 'layer-type-tag';
+      typeTag.textContent = TYPE_SHORT[ctrl.type] || 'CTL';
+
+      const name = document.createElement('span');
+      name.className = 'layer-name';
+      name.textContent = ctrl.label || ctrl.id;
+
+      left.appendChild(dot);
+      left.appendChild(typeTag);
+      left.appendChild(name);
+
+      const bind = document.createElement('span');
+      bind.className = 'layer-binding';
+      bind.textContent = ctrl.binding;
+
+      item.appendChild(left);
+      item.appendChild(bind);
+
+      item.addEventListener('click', () => selectControl(idx));
+      list.appendChild(item);
+    });
+  }
+
+  function renderDesignerInspector() {
+    const ctrl = getSelectedControl();
+    if (!ctrl) {
+      els.inspCtrlIdBadge.textContent = 'NONE';
+      els.inspectorEmpty.hidden = false;
+      els.inspectorForm.hidden = true;
+      updateStageCoordReadout();
+      return;
+    }
+
+    els.inspectorEmpty.hidden = true;
+    els.inspectorForm.hidden = false;
+    els.inspCtrlIdBadge.textContent = ctrl.id || 'CTRL';
+
+    els.inspId.value = ctrl.id || '';
+    els.inspBinding.value = VALID_BINDINGS.includes(ctrl.binding) ? ctrl.binding : 'cross';
+    els.inspType.value = VALID_TYPES.includes(ctrl.type) ? ctrl.type : 'button';
+    els.inspLabel.value = ctrl.label || '';
+    els.inspGlyph.value = VALID_GLYPHS.includes(ctrl.glyph) ? ctrl.glyph : 'none';
+    els.inspShape.value = VALID_SHAPES.includes(ctrl.shape) ? ctrl.shape : 'circle';
+
+    els.inspAccentSwatches.querySelectorAll('[data-accent]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.accent === (ctrl.accent || 'default'));
+    });
+
+    const isSq = isSquareControl(ctrl);
+    els.inspSizeLabel.textContent = isSq ? 'SIZE (MIN DIM)' : 'WIDTH';
+    els.inspHeightGroup.hidden = isSq;
+
+    els.inspX.value = ctrl.x.toFixed(2);
+    els.inspXVal.textContent = ctrl.x.toFixed(2);
+    els.inspY.value = ctrl.y.toFixed(2);
+    els.inspYVal.textContent = ctrl.y.toFixed(2);
+    els.inspSize.value = ctrl.size.toFixed(2);
+    els.inspSizeVal.textContent = ctrl.size.toFixed(2);
+    els.inspHeight.value = ctrl.height.toFixed(2);
+    els.inspHeightVal.textContent = ctrl.height.toFixed(2);
+
+    updateStageCoordReadout();
+  }
+
+  function updateStageCoordReadout() {
+    const ctrl = getSelectedControl();
+    if (!ctrl) {
+      els.stageCoordReadout.textContent = 'SELECT A CONTROL';
+      return;
+    }
+    if (isSquareControl(ctrl)) {
+      els.stageCoordReadout.textContent = `X ${ctrl.x.toFixed(2)} · Y ${ctrl.y.toFixed(2)} · S ${ctrl.size.toFixed(2)}`;
+    } else {
+      els.stageCoordReadout.textContent = `X ${ctrl.x.toFixed(2)} · Y ${ctrl.y.toFixed(2)} · W ${ctrl.size.toFixed(2)} · H ${ctrl.height.toFixed(2)}`;
+    }
+  }
+
+  function renderDesignerCanvas() {
+    const d = designerState.draft;
+    if (!d || !els.phoneFrame || !els.phoneSafeArea || !els.phoneControlsLayer) return;
+
+    const isPortrait = d.orientation === 'portrait';
+    els.phoneFrame.classList.toggle('orient-portrait', isPortrait);
+    els.phoneFrame.classList.toggle('orient-landscape', !isPortrait);
+    els.phoneSafeArea.classList.toggle('show-grid', designerState.snapGrid);
+
+    const ctrls = d.controls || [];
+    els.phoneEmptyHint.hidden = ctrls.length > 0;
+    els.stageCountReadout.textContent = `${ctrls.length} ${ctrls.length === 1 ? 'CONTROL' : 'CONTROLS'}`;
+
+    const W = els.phoneSafeArea.clientWidth || (isPortrait ? 256 : 720);
+    const H = els.phoneSafeArea.clientHeight || (isPortrait ? 550 : 332);
+    const minWH = Math.min(W, H);
+
+    els.phoneControlsLayer.textContent = '';
+
+    ctrls.forEach((ctrl, idx) => {
+      const el = document.createElement('div');
+      const isSelected = idx === designerState.selectedCtrlIndex;
+      el.className = [
+        'canvas-ctrl',
+        `ctrl-type-${ctrl.type}`,
+        `ctrl-shape-${ctrl.shape}`,
+        `accent-${ctrl.accent || 'default'}`,
+        isSelected ? 'is-selected' : '',
+      ].filter(Boolean).join(' ');
+      el.dataset.ctrlIndex = String(idx);
+
+      applyControlBoxGeometry(el, ctrl, W, H, minWH);
+
+      // Inner WYSIWYG Hardware Body
+      const body = document.createElement('div');
+      body.className = 'ctrl-body';
+      populateControlVisualBody(body, ctrl);
+      el.appendChild(body);
+
+      // Selection Reticle + Live Coordinate Chip
+      const reticle = document.createElement('div');
+      reticle.className = 'ctrl-selection-reticle';
+      const coordChip = document.createElement('span');
+      coordChip.className = 'ctrl-coord-chip';
+      coordChip.textContent = `${ctrl.x.toFixed(2)}, ${ctrl.y.toFixed(2)}`;
+      reticle.appendChild(coordChip);
+      el.appendChild(reticle);
+
+      // Bottom-Right Resize Handle
+      const handle = document.createElement('div');
+      handle.className = 'ctrl-resize-handle';
+      handle.title = 'Drag to resize control';
+      handle.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        startCanvasDrag(e, idx, 'resize');
+      });
+      el.appendChild(handle);
+
+      el.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        startCanvasDrag(e, idx, 'move');
+      });
+
+      els.phoneControlsLayer.appendChild(el);
+    });
+  }
+
+  function applyControlBoxGeometry(el, ctrl, W, H, minWH) {
+    let pxW;
+    let pxH;
+    if (isSquareControl(ctrl)) {
+      pxW = Math.max(22, ctrl.size * minWH);
+      pxH = pxW;
+    } else {
+      pxW = Math.max(26, ctrl.size * W);
+      pxH = Math.max(20, ctrl.height * H);
+    }
+
+    el.style.left = `${(ctrl.x * 100).toFixed(3)}%`;
+    el.style.top = `${(ctrl.y * 100).toFixed(3)}%`;
+    el.style.width = `${pxW.toFixed(1)}px`;
+    el.style.height = `${pxH.toFixed(1)}px`;
+  }
+
+  function populateControlVisualBody(body, ctrl) {
+    if (ctrl.type === 'stick') {
+      const ring = document.createElement('div');
+      ring.className = 'stick-cal-ring';
+      const puck = document.createElement('div');
+      puck.className = 'stick-knurl-puck';
+      const tag = document.createElement('span');
+      tag.className = 'stick-micro-tag';
+      tag.textContent = ctrl.label || (ctrl.binding === 'right_stick' ? 'R' : 'L');
+      body.appendChild(ring);
+      body.appendChild(puck);
+      body.appendChild(tag);
+      return;
+    }
+
+    if (ctrl.type === 'dpad') {
+      const strokeColor = ctrl.accent && ctrl.accent !== 'default' ? ACCENT_HEX[ctrl.accent] : '#6E7788';
+      body.innerHTML = `
+        <svg class="dpad-svg-art" viewBox="0 0 100 100" aria-hidden="true">
+          <path d="M 38 10 H 62 V 38 H 90 V 62 H 62 V 90 H 38 V 62 H 10 V 38 H 38 Z"
+                fill="#1D2028" stroke="${strokeColor}" stroke-width="3" stroke-linejoin="round" />
+          <polygon points="50,18 56,28 44,28" fill="#8C95A6" />
+          <polygon points="50,82 56,72 44,72" fill="#8C95A6" />
+          <polygon points="18,50 28,44 28,56" fill="#8C95A6" />
+          <polygon points="82,50 72,44 72,56" fill="#8C95A6" />
+          <circle cx="50" cy="50" r="6" fill="#0E1014" stroke="#363C47" stroke-width="2" />
+        </svg>
+      `;
+      return;
+    }
+
+    if (ctrl.type === 'trigger') {
+      const bar = document.createElement('div');
+      bar.className = 'trigger-bar-preview';
+      const lbl = document.createElement('span');
+      lbl.className = 'trigger-label-overlay';
+      lbl.textContent = ctrl.label || ctrl.binding.toUpperCase();
+      body.appendChild(bar);
+      body.appendChild(lbl);
+      return;
+    }
+
+    if (ctrl.type === 'touchpad') {
+      const ch = document.createElement('div');
+      ch.className = 'tp-cross-h';
+      const cv = document.createElement('div');
+      cv.className = 'tp-cross-v';
+      const lbl = document.createElement('span');
+      lbl.className = 'tp-label-overlay';
+      lbl.textContent = ctrl.label || 'TOUCHPAD';
+      body.appendChild(ch);
+      body.appendChild(cv);
+      body.appendChild(lbl);
+      return;
+    }
+
+    // Standard Button (with optional PlayStation SVG Glyph)
+    if (ctrl.glyph && ctrl.glyph !== 'none') {
+      const stroke = ctrl.accent && ctrl.accent !== 'default'
+        ? ACCENT_HEX[ctrl.accent]
+        : (GLYPH_DEFAULT_COLOR[ctrl.glyph] || '#EAECEF');
+      body.innerHTML = buildGlyphSvgMarkup(ctrl.glyph, stroke);
+      return;
+    }
+
+    const lbl = document.createElement('span');
+    lbl.className = 'ctrl-text-label';
+    lbl.textContent = ctrl.label || ctrl.binding.toUpperCase();
+    body.appendChild(lbl);
+  }
+
+  function buildGlyphSvgMarkup(glyph, stroke) {
+    if (glyph === 'triangle') {
+      return `<svg class="ctrl-glyph-svg" viewBox="0 0 32 32" aria-hidden="true"><polygon points="16,5 28,25 4,25" fill="none" stroke="${stroke}" stroke-width="2.6" stroke-linejoin="round"/></svg>`;
+    }
+    if (glyph === 'circle') {
+      return `<svg class="ctrl-glyph-svg" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="10.5" fill="none" stroke="${stroke}" stroke-width="2.6"/></svg>`;
+    }
+    if (glyph === 'cross') {
+      return `<svg class="ctrl-glyph-svg" viewBox="0 0 32 32" aria-hidden="true"><line x1="7" y1="7" x2="25" y2="25" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round"/><line x1="25" y1="7" x2="7" y2="25" stroke="${stroke}" stroke-width="2.8" stroke-linecap="round"/></svg>`;
+    }
+    if (glyph === 'square') {
+      return `<svg class="ctrl-glyph-svg" viewBox="0 0 32 32" aria-hidden="true"><rect x="6.5" y="6.5" width="19" height="19" rx="2" fill="none" stroke="${stroke}" stroke-width="2.6"/></svg>`;
+    }
+    if (glyph === 'home') {
+      return `<svg class="ctrl-glyph-svg" viewBox="0 0 32 32" aria-hidden="true"><path d="M5 16L16 6L27 16V26H19V19H13V26H5Z" fill="none" stroke="${stroke}" stroke-width="2.3" stroke-linejoin="round"/></svg>`;
+    }
+    return '';
+  }
+
+  // ========================================================================
+  // POINTER-EVENT DIRECT MANIPULATION (DRAG & RESIZE)
+  // ========================================================================
+
+  function startCanvasDrag(e, ctrlIndex, kind) {
+    if (!designerState.draft) return;
+    const ctrl = designerState.draft.controls[ctrlIndex];
+    if (!ctrl) return;
+
+    const alreadySelected = designerState.selectedCtrlIndex === ctrlIndex;
+    designerState.selectedCtrlIndex = ctrlIndex;
+    if (!alreadySelected) {
+      renderDesignerLayers();
+      renderDesignerInspector();
+      renderDesignerCanvas();
+    }
+
+    const safeRect = els.phoneSafeArea.getBoundingClientRect();
+    if (safeRect.width < 10 || safeRect.height < 10) return;
+
+    designerState.dragState = {
+      kind,
+      pointerId: e.pointerId,
+      ctrlIndex,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: ctrl.x,
+      origY: ctrl.y,
+      origSize: ctrl.size,
+      origHeight: ctrl.height,
+      safeRect,
+      moved: false,
+    };
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (_) {
+      // Synthetic pointer events may not support capture
+    }
+  }
+
+  function handleCanvasPointerMove(e) {
+    const ds = designerState.dragState;
+    if (!ds || e.pointerId !== ds.pointerId || !designerState.draft) return;
+
+    const ctrl = designerState.draft.controls[ds.ctrlIndex];
+    if (!ctrl) return;
+
+    const dxPx = e.clientX - ds.startClientX;
+    const dyPx = e.clientY - ds.startClientY;
+    if (Math.abs(dxPx) > 1 || Math.abs(dyPx) > 1) {
+      ds.moved = true;
+    }
+
+    const { width: W, height: H } = ds.safeRect;
+    const minWH = Math.min(W, H);
+
+    if (ds.kind === 'move') {
+      const nextX = maybeSnap(clamp(ds.origX + dxPx / W, 0.02, 0.98));
+      const nextY = maybeSnap(clamp(ds.origY + dyPx / H, 0.02, 0.98));
+      ctrl.x = roundCoord(nextX);
+      ctrl.y = roundCoord(nextY);
+    } else if (ds.kind === 'resize') {
+      if (isSquareControl(ctrl)) {
+        // Handle is on bottom-right corner from center -> delta * 2 changes full diameter
+        const delta = Math.max(dxPx, dyPx) * 2 / minWH;
+        const nextSize = maybeSnap(clamp(ds.origSize + delta, 0.04, 0.85));
+        ctrl.size = roundCoord(nextSize);
+        ctrl.height = ctrl.size;
+      } else {
+        const nextW = maybeSnap(clamp(ds.origSize + (dxPx * 2) / W, 0.04, 0.85));
+        const nextH = maybeSnap(clamp(ds.origHeight + (dyPx * 2) / H, 0.04, 0.85));
+        ctrl.size = roundCoord(nextW);
+        ctrl.height = roundCoord(nextH);
+      }
+    }
+
+    // Fast live DOM update without rebuilding whole canvas mid-drag
+    const ctrlEl = els.phoneControlsLayer.querySelector(`[data-ctrl-index="${ds.ctrlIndex}"]`);
+    if (ctrlEl) {
+      applyControlBoxGeometry(ctrlEl, ctrl, W, H, minWH);
+      const chip = ctrlEl.querySelector('.ctrl-coord-chip');
+      if (chip) chip.textContent = `${ctrl.x.toFixed(2)}, ${ctrl.y.toFixed(2)}`;
+    }
+
+    // Live sync Inspector sliders & header coordinate pill
+    els.inspX.value = ctrl.x.toFixed(2);
+    els.inspXVal.textContent = ctrl.x.toFixed(2);
+    els.inspY.value = ctrl.y.toFixed(2);
+    els.inspYVal.textContent = ctrl.y.toFixed(2);
+    els.inspSize.value = ctrl.size.toFixed(2);
+    els.inspSizeVal.textContent = ctrl.size.toFixed(2);
+    els.inspHeight.value = ctrl.height.toFixed(2);
+    els.inspHeightVal.textContent = ctrl.height.toFixed(2);
+    updateStageCoordReadout();
+  }
+
+  function handleCanvasPointerUp(e) {
+    const ds = designerState.dragState;
+    if (!ds || e.pointerId !== ds.pointerId) return;
+    const hadMove = ds.moved;
+    designerState.dragState = null;
+
+    if (hadMove) {
+      markDesignerDirty();
+    }
+  }
+
+  function handleDesignerKeydown(e) {
+    if (appState.mode !== 'designer' || designerState.viewMode !== 'visual') return;
+    if (!els.steamModal.hidden) return;
+
+    const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+    const ctrl = getSelectedControl();
+    if (!ctrl) return;
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+      e.preventDefault();
+      duplicateSelectedControl();
+      return;
+    }
+
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      removeSelectedControl();
+      return;
+    }
+
+    const step = e.shiftKey ? 0.05 : 0.01;
+    let nudged = false;
+    if (e.key === 'ArrowLeft') {
+      ctrl.x = roundCoord(clamp(ctrl.x - step, 0.02, 0.98));
+      nudged = true;
+    } else if (e.key === 'ArrowRight') {
+      ctrl.x = roundCoord(clamp(ctrl.x + step, 0.02, 0.98));
+      nudged = true;
+    } else if (e.key === 'ArrowUp') {
+      ctrl.y = roundCoord(clamp(ctrl.y - step, 0.02, 0.98));
+      nudged = true;
+    } else if (e.key === 'ArrowDown') {
+      ctrl.y = roundCoord(clamp(ctrl.y + step, 0.02, 0.98));
+      nudged = true;
+    }
+
+    if (nudged) {
+      e.preventDefault();
+      markDesignerDirty();
+      renderDesignerInspector();
+      renderDesignerCanvas();
+    }
+  }
+
+  // ========================================================================
+  // YAML SERIALIZER & SCHEMA-V1.1 PARSER (ZERO DEPENDENCIES)
+  // ========================================================================
+
+  function layoutToYaml(layout) {
+    const lines = [
+      `id: ${slugifyId(layout.id) || 'custom_layout'}`,
+      `name: ${yamlQuote(layout.name || 'Custom Layout')}`,
+      `orientation: ${layout.orientation === 'portrait' ? 'portrait' : 'landscape'}`,
+      `imu_profile: ${layout.imu_profile === 'wii_portrait' ? 'wii_portrait' : 'ds4_landscape'}`,
+      `description: ${yamlQuote(layout.description || '')}`,
+    ];
+
+    const ctrls = Array.isArray(layout.controls) ? layout.controls : [];
+    if (ctrls.length === 0) {
+      lines.push('controls: []');
+    } else {
+      lines.push('controls:');
+      for (const c of ctrls) {
+        const nc = normalizeControl(c);
+        lines.push(`  - id: ${nc.id}`);
+        lines.push(`    type: ${nc.type}`);
+        lines.push(`    binding: ${nc.binding}`);
+        lines.push(`    label: ${yamlQuote(nc.label)}`);
+        lines.push(`    glyph: ${nc.glyph}`);
+        lines.push(`    x: ${fmtYamlNum(nc.x)}`);
+        lines.push(`    y: ${fmtYamlNum(nc.y)}`);
+        lines.push(`    size: ${fmtYamlNum(nc.size)}`);
+        lines.push(`    height: ${fmtYamlNum(nc.height)}`);
+        lines.push(`    shape: ${nc.shape}`);
+        lines.push(`    accent: ${nc.accent}`);
+      }
+    }
+    return lines.join('\n') + '\n';
+  }
+
+  function parseLayoutYaml(yamlText) {
+    if (typeof yamlText !== 'string' || !yamlText.trim()) {
+      throw new Error('YAML document is empty');
+    }
+
+    const lines = yamlText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    const out = {
+      id: '',
+      name: '',
+      orientation: 'landscape',
+      imu_profile: 'ds4_landscape',
+      description: '',
+      builtin: false,
+      controls: [],
+    };
+
+    let inControls = false;
+    let currentCtrl = null;
+
+    for (let i = 0; i < lines.length; i++) {
+      const lineNo = i + 1;
+      const cleaned = stripYamlComment(lines[i]);
+      if (!cleaned.trim()) continue;
+
+      const indent = cleaned.length - cleaned.trimStart().length;
+      const trimmed = cleaned.trim();
+
+      if (indent === 0) {
+        inControls = false;
+        currentCtrl = null;
+        const kv = splitYamlKeyVal(trimmed, lineNo);
+        if (kv.key === 'controls') {
+          if (kv.val === '[]') {
+            out.controls = [];
+          } else if (kv.val === '') {
+            inControls = true;
+          } else {
+            throw new Error(`Line ${lineNo}: "controls" must be a list`);
+          }
+        } else {
+          out[kv.key] = parseYamlScalar(kv.val);
+        }
+        continue;
+      }
+
+      if (!inControls) {
+        throw new Error(`Line ${lineNo}: unexpected indentation outside "controls:"`);
+      }
+
+      if (trimmed.startsWith('-')) {
+        const rest = trimmed.slice(1).trim();
+        currentCtrl = {};
+        out.controls.push(currentCtrl);
+        if (rest) {
+          const kv = splitYamlKeyVal(rest, lineNo);
+          currentCtrl[kv.key] = parseYamlScalar(kv.val);
+        }
+      } else {
+        if (!currentCtrl) {
+          throw new Error(`Line ${lineNo}: control property before "- " list item`);
+        }
+        const kv = splitYamlKeyVal(trimmed, lineNo);
+        currentCtrl[kv.key] = parseYamlScalar(kv.val);
+      }
+    }
+
+    if (out.orientation !== 'landscape' && out.orientation !== 'portrait') {
+      throw new Error(`Invalid orientation "${out.orientation}" (must be "landscape" or "portrait")`);
+    }
+    if (out.imu_profile !== 'ds4_landscape' && out.imu_profile !== 'wii_portrait') {
+      throw new Error(`Invalid imu_profile "${out.imu_profile}" (must be "ds4_landscape" or "wii_portrait")`);
+    }
+
+    const validatedControls = out.controls.map((raw, idx) => {
+      if (!raw.type || !VALID_TYPES.includes(String(raw.type))) {
+        throw new Error(`Control #${idx + 1}: invalid type "${raw.type || ''}"`);
+      }
+      if (!raw.binding || !VALID_BINDINGS.includes(String(raw.binding))) {
+        throw new Error(`Control #${idx + 1}: invalid binding "${raw.binding || ''}"`);
+      }
+      const x = Number(raw.x);
+      const y = Number(raw.y);
+      const size = Number(raw.size);
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(size)) {
+        throw new Error(`Control #${idx + 1} (${raw.id || raw.binding}): x, y, and size must be valid numbers`);
+      }
+      return normalizeControl(raw, idx);
+    });
+
+    out.id = slugifyId(String(out.id || out.name || 'custom_layout')) || 'custom_layout';
+    out.name = String(out.name || out.id);
+    out.description = String(out.description || '');
+    out.controls = validatedControls;
+    return out;
+  }
+
+  function stripYamlComment(line) {
+    let inSingle = false;
+    let inDouble = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === "'" && !inDouble) {
+        inSingle = !inSingle;
+      } else if (ch === '"' && !inSingle && line[i - 1] !== '\\') {
+        inDouble = !inDouble;
+      } else if (ch === '#' && !inSingle && !inDouble) {
+        if (i === 0 || /\s/.test(line[i - 1])) {
+          return line.slice(0, i);
+        }
+      }
+    }
+    return line;
+  }
+
+  function splitYamlKeyVal(str, lineNo) {
+    const colonIdx = str.indexOf(':');
+    if (colonIdx <= 0) {
+      throw new Error(`Line ${lineNo}: expected "key: value"`);
+    }
+    return {
+      key: str.slice(0, colonIdx).trim(),
+      val: str.slice(colonIdx + 1).trim(),
+    };
+  }
+
+  function parseYamlScalar(raw) {
+    if (raw === '' || raw === '~' || raw === 'null') return '';
+    if ((raw.startsWith('"') && raw.endsWith('"')) || (raw.startsWith("'") && raw.endsWith("'"))) {
+      const inner = raw.slice(1, -1);
+      return raw.startsWith('"') ? inner.replace(/\\"/g, '"').replace(/\\\\/g, '\\') : inner.replace(/''/g, "'");
+    }
+    if (/^-?\d+(\.\d+)?$/.test(raw)) {
+      return Number(raw);
+    }
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return raw;
+  }
+
+  function yamlQuote(str) {
+    const safe = String(str == null ? '' : str).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    return `"${safe}"`;
+  }
+
+  function fmtYamlNum(n) {
+    return Number((Number(n) || 0).toFixed(4));
+  }
+
+  // ========================================================================
+  // LAYOUT NORMALIZATION & HELPERS
+  // ========================================================================
+
+  function normalizeLayoutObject(raw) {
+    const ctrls = Array.isArray(raw.controls) ? raw.controls.map((c, i) => normalizeControl(c, i)) : [];
+    return {
+      id: String(raw.id || 'custom_layout'),
+      name: String(raw.name || raw.id || 'Untitled Layout'),
+      orientation: raw.orientation === 'portrait' ? 'portrait' : 'landscape',
+      imu_profile: raw.imu_profile === 'wii_portrait' ? 'wii_portrait' : 'ds4_landscape',
+      description: String(raw.description || ''),
+      builtin: Boolean(raw.builtin),
+      controls: ctrls,
+      yaml: typeof raw.yaml === 'string' ? raw.yaml : '',
+    };
+  }
+
+  function normalizeControl(raw, idx = 0) {
+    const type = VALID_TYPES.includes(raw.type) ? raw.type : 'button';
+    const binding = VALID_BINDINGS.includes(raw.binding) ? raw.binding : 'cross';
+    const defaultShape = type === 'dpad' ? 'cross' : (type === 'trigger' || type === 'touchpad') ? 'rect' : 'circle';
+    const shape = VALID_SHAPES.includes(raw.shape) ? raw.shape : defaultShape;
+    const size = roundCoord(clamp(Number(raw.size ?? 0.14) || 0.14, 0.04, 0.85));
+    const height = roundCoord(clamp(Number(raw.height ?? size) || size, 0.04, 0.85));
+    return {
+      id: slugifyId(String(raw.id || `${binding}_${idx + 1}`)) || `ctrl_${idx + 1}`,
+      type,
+      binding,
+      label: String(raw.label ?? ''),
+      glyph: VALID_GLYPHS.includes(raw.glyph) ? raw.glyph : 'none',
+      x: roundCoord(clamp(Number(raw.x ?? 0.5) || 0.5, 0.02, 0.98)),
+      y: roundCoord(clamp(Number(raw.y ?? 0.5) || 0.5, 0.02, 0.98)),
+      size,
+      height,
+      shape,
+      accent: VALID_ACCENTS.includes(raw.accent) ? raw.accent : 'default',
+    };
+  }
+
+  function buildLayoutPayload(draft) {
+    return {
+      id: slugifyId(draft.id) || 'custom_layout',
+      name: (draft.name || draft.id || 'Custom Layout').trim(),
+      orientation: draft.orientation === 'portrait' ? 'portrait' : 'landscape',
+      imu_profile: draft.imu_profile === 'wii_portrait' ? 'wii_portrait' : 'ds4_landscape',
+      description: draft.description || '',
+      controls: (draft.controls || []).map((c, i) => normalizeControl(c, i)),
+    };
+  }
+
+  function deepCloneLayout(layout) {
+    return {
+      ...layout,
+      controls: (layout.controls || []).map((c) => ({ ...c })),
+    };
+  }
+
+  function isSquareControl(ctrl) {
+    if (!ctrl) return true;
+    return ctrl.type === 'dpad'
+      || ctrl.type === 'stick'
+      || (ctrl.type === 'button' && (ctrl.shape === 'circle' || ctrl.shape === 'cross'));
+  }
+
+  function maybeSnap(v) {
+    if (!designerState.snapGrid) return v;
+    return Math.round(v / 0.02) * 0.02;
+  }
+
+  function roundCoord(v) {
+    return Math.round(v * 100) / 100;
+  }
+
+  function slugifyId(text) {
+    return String(text || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 40);
+  }
+
+  function makeUniqueLayoutId(base) {
+    const root = slugifyId(base) || 'custom_layout';
+    const existing = new Set(appState.layouts.map((l) => l.id));
+    if (!existing.has(root)) return root;
+    for (let n = 2; n < 999; n++) {
+      const cand = `${root}_${n}`;
+      if (!existing.has(cand)) return cand;
+    }
+    return `${root}_${Date.now() % 10000}`;
+  }
+
+  function makeUniqueControlId(base) {
+    const root = slugifyId(base) || 'ctrl';
+    const existing = new Set((designerState.draft?.controls || []).map((c) => c.id));
+    if (!existing.has(root)) return root;
+    for (let n = 2; n < 999; n++) {
+      const cand = `${root}_${n}`;
+      if (!existing.has(cand)) return cand;
+    }
+    return `${root}_${Date.now() % 10000}`;
+  }
+
+  function showToast(message, kind = 'info') {
+    if (!els.toastBanner) return;
+    clearTimeout(designerState.toastTimer);
+    els.toastText.textContent = message;
+    els.toastBanner.className = 'toast-banner';
+    if (kind === 'success') {
+      els.toastBanner.classList.add('toast-success');
+      els.toastLed.className = 'status-led led-mint';
+    } else if (kind === 'error') {
+      els.toastBanner.classList.add('toast-error');
+      els.toastLed.className = 'status-led led-coral';
+    } else {
+      els.toastLed.className = 'status-led led-amber';
+    }
+    els.toastBanner.hidden = false;
+    designerState.toastTimer = setTimeout(() => {
+      els.toastBanner.hidden = true;
+    }, 3400);
   }
 
   function setQrTab(mode) {
@@ -1445,6 +3358,7 @@
     buildSlotRack();
     wireControls();
     fetchInitialStatus();
+    fetchLayouts();
     connectWebSocket();
     requestAnimationFrame(renderLoop);
   }

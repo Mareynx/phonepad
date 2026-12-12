@@ -79,7 +79,7 @@ fun ConnectScreen(
     settings: ControllerSettings,
     statusBanner: String?,
     onSelectLayout: (ControllerLayout) -> Unit,
-    onConnect: (host: String, port: Int) -> Unit,
+    onConnect: (host: String, port: Int, httpPort: Int) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -109,13 +109,18 @@ fun ConnectScreen(
         }
     }
 
+    fun resolveHttpPort(host: String): Int {
+        return discoveredHosts.firstOrNull { it.ip.equals(host, ignoreCase = true) }?.httpPort
+            ?: PhonePadProtocol.DEFAULT_HTTP_PORT
+    }
+
     fun submitManual() {
         val parsed = PhonePadProtocol.parsePairingUri(manualInput)
         if (parsed == null) {
             inputError = "Enter valid IP, IP:Port, or phonepad://ip:port"
         } else {
             inputError = null
-            onConnect(parsed.host, parsed.port)
+            onConnect(parsed.host, parsed.port, resolveHttpPort(parsed.host))
         }
     }
 
@@ -375,7 +380,7 @@ fun ConnectScreen(
                     discoveredHosts.forEach { host ->
                         DiscoveredHostCard(
                             host = host,
-                            onConnect = { onConnect(host.ip, host.udpPort) },
+                            onConnect = { onConnect(host.ip, host.udpPort, host.httpPort) },
                         )
                     }
                 }
@@ -495,7 +500,7 @@ fun ConnectScreen(
             onEndpointScanned = { endpoint ->
                 showQrScanner = false
                 manualInput = "${endpoint.host}:${endpoint.port}"
-                onConnect(endpoint.host, endpoint.port)
+                onConnect(endpoint.host, endpoint.port, resolveHttpPort(endpoint.host))
             },
             onDismiss = { showQrScanner = false },
         )

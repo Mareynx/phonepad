@@ -1,0 +1,116 @@
+id: racing_arcade
+name: Racing / Arcade
+orientation: landscape
+imu_profile: ds4_landscape
+description: Oversized steering stick, tall edge analog GAS/BRAKE triggers, drift/item bumpers, and boost pads
+controls:
+- id: brake
+  type: trigger
+  binding: l2
+  label: BRAKE (L2)
+  glyph: none
+  x: 0.09
+  y: 0.58
+  size: 0.14
+  height: 0.58
+  shape: rect
+  accent: coral
+- id: gas
+  type: trigger
+  binding: r2
+  label: GAS (R2)
+  glyph: none
+  x: 0.91
+  y: 0.58
+  size: 0.14
+  height: 0.58
+  shape: rect
+  accent: mint
+- id: drift
+  type: button
+  binding: l1
+  label: DRIFT (L1)
+  glyph: none
+  x: 0.16
+  y: 0.13
+  size: 0.22
+  height: 0.12
+  shape: pill
+  accent: vermilion
+- id: item
+  type: button
+  binding: r1
+  label: ITEM (R1)
+  glyph: none
+  x: 0.84
+  y: 0.13
+  size: 0.22
+  height: 0.12
+  shape: pill
+  accent: vermilion
+- id: share
+  type: button
+  binding: share
+  label: VIEW
+  glyph: none
+  x: 0.4
+  y: 0.11
+  size: 0.1
+  height: 0.09
+  shape: pill
+  accent: default
+- id: ps
+  type: button
+  binding: ps
+  label: PS
+  glyph: home
+  x: 0.5
+  y: 0.11
+  size: 0.11
+  height: 0.11
+  shape: circle
+  accent: vermilion
+- id: options
+  type: button
+  binding: options
+  label: PAUSE
+  glyph: none
+  x: 0.6
+  y: 0.11
+  size: 0.1
+  height: 0.09
+  shape: pill
+  accent: default
+- id: steer_stick
+  type: stick
+  binding: left_stick
+  label: STEER
+  glyph: none
+  x: 0.31
+  y: 0.6
+  size: 0.48
+  height: 0.48
+  shape: circle
+  accent: default
+- id: boost
+  type: button
+  binding: cross
+  label: BOOST
+  glyph: cross
+  x: 0.69
+  y: 0.46
+  size: 0.24
+  height: 0.24
+  shape: circle
+  accent: cobalt
+- id: look_back
+  type: button
+  binding: circle
+  label: LOOK BACK
+  glyph: circle
+  x: 0.69
+  y: 0.76
+  size: 0.22
+  height: 0.22
+  shape: circle
+  accent: coral
