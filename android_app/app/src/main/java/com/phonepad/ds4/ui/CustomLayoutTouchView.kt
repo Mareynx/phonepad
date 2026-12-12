@@ -61,6 +61,14 @@ class CustomLayoutTouchView(context: Context) : View(context) {
     @Volatile
     var analogDeadzone: Float = 0.06f
 
+    var invertTriggerSlider: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
     var layoutSpec: SyncedLayoutSpec? = null
         set(value) {
             if (field == value) return
@@ -899,15 +907,15 @@ class CustomLayoutTouchView(context: Context) : View(context) {
 
     /**
      * Direct proportional vertical analog tension meter (0..255):
-     * - Top edge = light pull (~10%), center 50% detent = exact 50% half-pull (128),
-     *   bottom 14% = full 100% pull (255).
-     * - Both direct tapping at any height AND vertical sliding modulate analog smoothly.
+     * - Normal (invertTriggerSlider = false): top = light pull, 50% detent = half-pull (128), bottom = 255.
+     * - Inverted (invertTriggerSlider = true): bottom = light pull, 50% detent = half-pull (128), top = 255.
      */
     private fun computeTriggerAnalog(rect: RectF, y: Float, draggedVertically: Boolean): Int {
         @Suppress("UNUSED_VARIABLE")
         val unused = draggedVertically
         val h = rect.height().coerceAtLeast(1f)
-        val frac = ((y - rect.top) / h).coerceIn(0f, 1f)
+        val rawFrac = ((y - rect.top) / h).coerceIn(0f, 1f)
+        val frac = if (invertTriggerSlider) 1f - rawFrac else rawFrac
         if (frac >= 0.86f) return 255
         val norm = ((frac - 0.06f) / 0.80f).coerceIn(0.08f, 1.0f)
         return (norm * 255f).roundToInt().coerceIn(20, 255)
@@ -1097,17 +1105,22 @@ class CustomLayoutTouchView(context: Context) : View(context) {
         val innerR = (cr - dp(2f)).coerceAtLeast(dp(3f))
         canvas.drawRoundRect(tmpRect, innerR, innerR, paintCharcoal)
 
-        // Signal Vermilion vertical analog tension fill bar (fills downward from top to match pull direction)
+        // Signal Vermilion vertical analog tension fill bar (follows pull direction)
         val frac = (ctrl.analogValue / 255f).coerceIn(0f, 1f)
         if (frac > 0.01f) {
-            val fillBottom = tmpRect.top + tmpRect.height() * frac
             paintDynamicFill.color = Color.argb(
                 if (ctrl.pressed) 195 else 110,
                 Color.red(ctrl.accentColor),
                 Color.green(ctrl.accentColor),
                 Color.blue(ctrl.accentColor),
             )
-            tmpRect.set(rect.left + dp(2f), rect.top + dp(2f), rect.right - dp(2f), fillBottom)
+            if (invertTriggerSlider) {
+                val fillTop = tmpRect.bottom - tmpRect.height() * frac
+                tmpRect.set(rect.left + dp(2f), fillTop, rect.right - dp(2f), rect.bottom - dp(2f))
+            } else {
+                val fillBottom = tmpRect.top + tmpRect.height() * frac
+                tmpRect.set(rect.left + dp(2f), rect.top + dp(2f), rect.right - dp(2f), fillBottom)
+            }
             canvas.drawRoundRect(tmpRect, innerR, innerR, paintDynamicFill)
         }
 

@@ -527,6 +527,16 @@ fun SettingsSheet(
 
                 Spacer(Modifier.height(8.dp))
 
+                // --- INVERT TRIGGER SLIDERS ---
+                ToggleTile(
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "INVERT TRIGGER SLIDERS (PUSH UP)",
+                    checked = settings.invertTriggerSlider,
+                    onCheckedChange = { onUpdateSettings(settings.copy(invertTriggerSlider = it)) },
+                )
+
+                Spacer(Modifier.height(8.dp))
+
                 // --- TACTILE BUTTON CLICK ---
                 ToggleTile(
                     modifier = Modifier.fillMaxWidth(),

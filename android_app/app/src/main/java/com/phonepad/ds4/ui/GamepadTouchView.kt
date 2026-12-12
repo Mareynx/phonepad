@@ -64,6 +64,9 @@ class GamepadTouchView(context: Context) : View(context) {
     @Volatile
     var analogDeadzone: Float = 0.06f
 
+    @Volatile
+    var invertTriggerSlider: Boolean = false
+
     private var lightbarR: Int = 59
     private var lightbarG: Int = 130
     private var lightbarB: Int = 246
@@ -754,14 +757,17 @@ class GamepadTouchView(context: Context) : View(context) {
     }
 
     /**
-     * Analog trigger mapping:
-     * - Top edge = feather light pull (~25), dragging smoothly down ramps cleanly to 255!
-     * - Bottom 35% of pad = instant 255 full pull for snappy shooters.
+     * Proportional vertical analog trigger mapping (respects [invertTriggerSlider]):
+     * - Normal: top = light pull, middle = 50% half-pull, bottom = 255.
+     * - Inverted: bottom = light pull, middle = 50% half-pull, top = 255.
      */
     private fun computeTriggerAnalog(rect: RectF, y: Float): Int {
         val h = rect.height().coerceAtLeast(1f)
-        val norm = ((y - rect.top) / (h * 0.72f)).coerceIn(0.10f, 1.0f)
-        return (norm * 255f).roundToInt().coerceIn(25, 255)
+        val rawFrac = ((y - rect.top) / h).coerceIn(0f, 1f)
+        val frac = if (invertTriggerSlider) 1f - rawFrac else rawFrac
+        if (frac >= 0.86f) return 255
+        val norm = ((frac - 0.06f) / 0.80f).coerceIn(0.08f, 1.0f)
+        return (norm * 255f).roundToInt().coerceIn(20, 255)
     }
 
     private fun computeStickVector(cx: Float, cy: Float, x: Float, y: Float): Pair<Float, Float> {
@@ -901,16 +907,25 @@ class GamepadTouchView(context: Context) : View(context) {
         // Recessed trigger housing
         canvas.drawRoundRect(rect, radius, radius, paintWell)
 
-        // Live vertical analog tension fill meter (fills from top down as you pull harder)
+        // Live vertical analog tension fill meter (follows pull direction)
         if (fraction > 0f) {
             val inset = dp(2.5f)
             val fillH = (rect.height() - inset * 2f) * fraction
-            tempRect.set(
-                rect.left + inset,
-                rect.top + inset,
-                rect.right - inset,
-                rect.top + inset + fillH,
-            )
+            if (invertTriggerSlider) {
+                tempRect.set(
+                    rect.left + inset,
+                    rect.bottom - inset - fillH,
+                    rect.right - inset,
+                    rect.bottom - inset,
+                )
+            } else {
+                tempRect.set(
+                    rect.left + inset,
+                    rect.top + inset,
+                    rect.right - inset,
+                    rect.top + inset + fillH,
+                )
+            }
             paintVermilionFill.alpha = (95 + (fraction * 135f).toInt()).coerceIn(95, 230)
             canvas.drawRoundRect(tempRect, radius - dp(2f), radius - dp(2f), paintVermilionFill)
             paintVermilionFill.alpha = 255

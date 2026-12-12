@@ -1,0 +1,72 @@
+id: racing_arcade_new
+name: Racing / Arcade Copy
+orientation: landscape
+imu_profile: ds4_landscape
+description: Oversized steering stick, tall edge analog GAS/BRAKE triggers, drift/item bumpers, and boost pads
+controls:
+- id: gas
+  type: trigger
+  binding: r2
+  label: GAS (R2)
+  glyph: none
+  x: 0.74
+  y: 0.58
+  size: 0.38
+  height: 0.62
+  shape: rect
+  accent: mint
+- id: share
+  type: button
+  binding: share
+  label: VIEW
+  glyph: none
+  x: 0.4
+  y: 0.11
+  size: 0.1
+  height: 0.09
+  shape: pill
+  accent: default
+- id: ps
+  type: button
+  binding: ps
+  label: PS
+  glyph: home
+  x: 0.5
+  y: 0.11
+  size: 0.11
+  height: 0.11
+  shape: circle
+  accent: vermilion
+- id: options
+  type: button
+  binding: options
+  label: PAUSE
+  glyph: none
+  x: 0.6
+  y: 0.11
+  size: 0.1
+  height: 0.09
+  shape: pill
+  accent: default
+- id: look_back
+  type: button
+  binding: circle
+  label: LOOK BACK
+  glyph: circle
+  x: 0.28
+  y: 0.36
+  size: 0.4
+  height: 0.26
+  shape: rect
+  accent: coral
+- id: cross
+  type: button
+  binding: l1
+  label: CRS
+  glyph: circle
+  x: 0.28
+  y: 0.74
+  size: 0.4
+  height: 0.32
+  shape: rect
+  accent: cobalt
