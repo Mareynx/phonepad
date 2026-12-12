@@ -9,12 +9,14 @@ controls:
   binding: r2
   label: GAS (R2)
   glyph: none
-  x: 0.74
-  y: 0.58
-  size: 0.38
+  x: 0.82
+  y: 0.56
+  size: 0.24
   height: 0.62
   shape: rect
   accent: mint
+  invert_axis: true
+  invert_fill: true
 - id: share
   type: button
   binding: share
@@ -53,9 +55,9 @@ controls:
   binding: circle
   label: LOOK BACK
   glyph: circle
-  x: 0.28
-  y: 0.36
-  size: 0.4
+  x: 0.22
+  y: 0.38
+  size: 0.28
   height: 0.26
   shape: rect
   accent: coral
@@ -64,9 +66,31 @@ controls:
   binding: l1
   label: CRS
   glyph: circle
-  x: 0.28
-  y: 0.74
-  size: 0.4
-  height: 0.32
+  x: 0.22
+  y: 0.72
+  size: 0.28
+  height: 0.28
   shape: rect
+  accent: cobalt
+- id: dpad
+  type: dpad
+  binding: dpad
+  label: D-PAD
+  glyph: none
+  x: 0.46
+  y: 0.54
+  size: 0.3
+  height: 0.3
+  shape: cross
+  accent: default
+- id: cross_2
+  type: button
+  binding: cross
+  label: CRS
+  glyph: cross
+  x: 0.6
+  y: 0.54
+  size: 0.2
+  height: 0.2
+  shape: circle
   accent: cobalt
