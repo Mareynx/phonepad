@@ -10,15 +10,41 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sign
+import kotlin.math.sqrt
+
+enum class ControllerLayout(val label: String, val shortLabel: String) {
+    DS4_LANDSCAPE("DualShock 4 (Landscape)", "DS4"),
+    WII_PORTRAIT("Wii Remote (Portrait)", "WII"),
+}
 
 enum class GyroMode(val label: String, val shortLabel: String) {
-    STEAM_NATIVE("Steam Native DS4", "NATIVE"),
+    STEAM_NATIVE("Steam / Dolphin Native", "NATIVE"),
     TILT_STEER_LX("Tilt Steer → LX", "TILT"),
     GYRO_AIM_RX_RY("Gyro Aim → RX/RY", "AIM"),
 }
+
+data class CalibrationStatus(
+    val active: Boolean = false,
+    val progress: Float = 0f,
+    val movementWarning: Boolean = false,
+    val noiseFloorDps: Float = 0f,
+    val zuptActive: Boolean = false,
+)
+
+data class CalibrationResult(
+    val biasX: Float,
+    val biasY: Float,
+    val biasZ: Float,
+    val noiseFloorX: Float,
+    val noiseFloorY: Float,
+    val noiseFloorZ: Float,
+)
 
 data class ImuSnapshot(
     val gyroX: Short = 0,
@@ -36,7 +62,8 @@ data class ImuSnapshot(
 )
 
 /**
- * Pure JVM-testable IMU orientation remapping, DS4 scaling, and gyro-to-stick math.
+ * Pure JVM-testable IMU orientation remapping, DS4 scaling, anti-drift calibration math,
+ * and gyro-to-stick math.
  */
 object ImuMath {
     const val RAD_TO_DEG = 57.2957795f
@@ -89,6 +116,74 @@ object ImuMath {
     }
 
     /**
+     * Remaps raw Android portrait-frame sensor vector (x, y, z) for a phone held in Portrait
+     * Mode like a Wii Remote (screen facing up, earpiece pointing forward at the TV/monitor)
+     * into Sony DualShock 4 HID hardware axes (matching Dolphin Emulator's SDL PS4 driver):
+     *   DS4 +X = Right (+rawX)            -> Gyro Pitch Up (nose up)
+     *   DS4 +Y = Up out of screen (+rawZ) -> Flat table = +1g; Gyro Yaw Left
+     *   DS4 +Z = Toward player (-rawY)    -> Gyro Roll Left
+     *
+     * Determinant = +1 (exact proper right-handed 3D rotation).
+     */
+    fun remapPortraitWiiToDs4(
+        x: Float,
+        y: Float,
+        z: Float,
+        out: FloatArray = FloatArray(3),
+    ): FloatArray {
+        out[0] = x
+        out[1] = z
+        out[2] = -y
+        return out
+    }
+
+    /**
+     * Computes a 20% trimmed mean (drops lowest 10% and highest 10% outlier spikes)
+     * and standard deviation (noise floor) over [count] samples in [samples].
+     */
+    fun computeTrimmedMeanAndStd(samples: FloatArray, count: Int): Pair<Float, Float> {
+        if (count <= 0) return 0f to 0f
+        val sorted = samples.copyOf(count)
+        sorted.sort()
+        val trim = (count * 0.10f).toInt().coerceAtMost((count - 1) / 2)
+        val start = trim
+        val end = count - trim
+        val n = (end - start).coerceAtLeast(1)
+
+        var sum = 0.0
+        for (i in start until end) {
+            sum += sorted[i]
+        }
+        val mean = sum / n
+
+        var sqSum = 0.0
+        for (i in start until end) {
+            val d = sorted[i] - mean
+            sqSum += d * d
+        }
+        val std = sqrt(sqSum / n).toFloat()
+        return mean.toFloat() to std
+    }
+
+    /**
+     * Continuous C0 soft deadband to squelch sub-noise-floor MEMS micro-jitter to exact 0
+     * without introducing a jump when starting to aim in Dolphin.
+     */
+    fun applySoftDeadband(rateRadPerSec: Float, thresholdRadPerSec: Float): Float {
+        if (thresholdRadPerSec <= 0f) return rateRadPerSec
+        val mag = abs(rateRadPerSec)
+        if (mag <= thresholdRadPerSec) return 0f
+        // Smooth transition up to 3x threshold, then 1:1 linear pass-through for zero gain loss
+        val blendEnd = thresholdRadPerSec * 3f
+        return if (mag < blendEnd) {
+            val t = (mag - thresholdRadPerSec) / (blendEnd - thresholdRadPerSec)
+            sign(rateRadPerSec) * (t * t * blendEnd)
+        } else {
+            rateRadPerSec
+        }
+    }
+
+    /**
      * Exact DS4 Gyro scale: 16 counts per deg/s -> round(rad_s * 57.2957795 * 16).
      */
     fun scaleGyroToDs4(radPerSec: Float): Short {
@@ -109,7 +204,7 @@ object ImuMath {
     }
 
     /**
-     * Computes tilt-steering offset (-128..+127) for LX from remapped landscape accelerometer.
+     * Computes tilt-steering offset (-128..+127) for LX from remapped accelerometer.
      * Turning the phone clockwise like a steering wheel yields positive deflection (steer right).
      */
     fun computeTiltSteerOffset(
@@ -120,7 +215,6 @@ object ImuMath {
         invertX: Boolean,
     ): Int {
         val denom = hypot(accelY.toDouble(), accelZ.toDouble()).toFloat().coerceAtLeast(0.5f)
-        // Tilt angle in radians (-PI/2 .. +PI/2); 45 deg = full lock at 1.0x sensitivity
         val rollRad = atan2(-accelX.toDouble(), denom.toDouble()).toFloat()
         val fullLockRad = (PI / 4.0).toFloat() // 45 degrees
         var norm = (rollRad / fullLockRad) * sensitivity
@@ -130,8 +224,6 @@ object ImuMath {
 
     /**
      * Computes gyro aim stick delta (dx, dy in -127..+127) for RX/RY from remapped gyro rad/s.
-     * Turning phone right (negative yaw around Y) -> positive RX.
-     * Pitching top up (positive pitch around X) -> negative RY (DS4 up = 0).
      */
     fun computeGyroAimOffsets(
         gyroXRad: Float,
@@ -140,7 +232,6 @@ object ImuMath {
         invertX: Boolean,
         invertY: Boolean,
     ): Pair<Int, Int> {
-        // 3.0 rad/s (~172 deg/s) maps to full right-stick deflection at 1.0x sensitivity
         val fullRateRad = 3.0f
         var normX = (-gyroYRad / fullRateRad) * sensitivity
         var normY = (-gyroXRad / fullRateRad) * sensitivity
@@ -151,24 +242,111 @@ object ImuMath {
         return dx to dy
     }
 
-    /**
-     * Combines base thumbstick byte (0..255, 128=center) with an additive offset (-127..+127).
-     */
     fun blendStickByte(baseByte: Int, offset: Int): Int {
         return (baseByte + offset).coerceIn(0, 255)
     }
 }
 
 /**
- * Hardware 200 Hz IMU tracker (Gyroscope + Accelerometer) with landscape axis remapping
- * and 100-sample zero-rate gyro bias calibration.
+ * Pure JVM-testable online Zero-Velocity Update (ZUPT) tracker that gently cancels thermal
+ * MEMS gyro drift whenever the handset is held/placed stationary without ever corrupting
+ * active motion or swings.
+ */
+class ZuptDriftTracker(
+    private val gyroStillThresholdRad: Float = 0.042f,   // ~2.4 deg/s
+    private val accelGravityTolMs2: Float = 0.45f,
+    private val accelDeltaTolMs2: Float = 0.18f,
+    private val requiredStillSamples: Int = 90,          // ~0.45s at 200 Hz
+    private val alpha: Float = 0.008f,
+) {
+    private var stillCount = 0
+    private var prevAx = 0f
+    private var prevAy = 0f
+    private var prevAz = ImuMath.GRAVITY_MS2
+    private var hasPrevAccel = false
+
+    @Volatile
+    var isLockedStill: Boolean = false
+        private set
+
+    fun reset() {
+        stillCount = 0
+        hasPrevAccel = false
+        isLockedStill = false
+    }
+
+    /**
+     * Evaluates stillness and updates [bias] in place if the phone has been stationary for
+     * at least [requiredStillSamples]. Returns true if ZUPT is actively tracking bias.
+     */
+    fun update(
+        rawGx: Float,
+        rawGy: Float,
+        rawGz: Float,
+        ax: Float,
+        ay: Float,
+        az: Float,
+        bias: FloatArray,
+    ): Boolean {
+        val cx = rawGx - bias[0]
+        val cy = rawGy - bias[1]
+        val cz = rawGz - bias[2]
+        val gyroMag = sqrt((cx * cx + cy * cy + cz * cz).toDouble()).toFloat()
+
+        val accelMag = sqrt((ax * ax + ay * ay + az * az).toDouble()).toFloat()
+        val gravityErr = abs(accelMag - ImuMath.GRAVITY_MS2)
+
+        val accelDelta = if (hasPrevAccel) {
+            val dx = ax - prevAx
+            val dy = ay - prevAy
+            val dz = az - prevAz
+            sqrt((dx * dx + dy * dy + dz * dz).toDouble()).toFloat()
+        } else {
+            0f
+        }
+        prevAx = ax
+        prevAy = ay
+        prevAz = az
+        hasPrevAccel = true
+
+        val stillNow = gyroMag < gyroStillThresholdRad &&
+            gravityErr < accelGravityTolMs2 &&
+            accelDelta < accelDeltaTolMs2
+
+        if (stillNow) {
+            stillCount++
+            if (stillCount >= requiredStillSamples) {
+                isLockedStill = true
+                bias[0] += alpha * (rawGx - bias[0])
+                bias[1] += alpha * (rawGy - bias[1])
+                bias[2] += alpha * (rawGz - bias[2])
+                return true
+            }
+        } else {
+            stillCount = 0
+            isLockedStill = false
+        }
+        return false
+    }
+}
+
+/**
+ * Hardware 200 Hz IMU tracker (Gyroscope + Accelerometer) supporting both Landscape DS4
+ * and Portrait Wii Remote (Dolphin) axis frames, plus 4-stage anti-drift calibration:
+ *   1. 300-sample motion-gated calibration (auto-pauses/resets on movement)
+ *   2. 20% trimmed-mean bias + per-axis hardware noise-floor (sigma) measurement
+ *   3. Continuous Zero-Velocity Update (ZUPT) thermal bias drift cancellation
+ *   4. Adaptive C0 soft deadband squelching sub-noise micro-jitter to exact 0
  */
 class ImuTracker(
     context: Context,
     initialBiasX: Float = 0f,
     initialBiasY: Float = 0f,
     initialBiasZ: Float = 0f,
-    private val onBiasCalibrated: ((Float, Float, Float) -> Unit)? = null,
+    initialNoiseX: Float = DEFAULT_NOISE_FLOOR_RAD,
+    initialNoiseY: Float = DEFAULT_NOISE_FLOOR_RAD,
+    initialNoiseZ: Float = DEFAULT_NOISE_FLOOR_RAD,
+    private val onCalibrationComplete: ((CalibrationResult) -> Unit)? = null,
 ) : SensorEventListener {
 
     private val sensorManager =
@@ -178,6 +356,9 @@ class ImuTracker(
 
     val hasGyro: Boolean get() = gyroSensor != null
     val hasAccel: Boolean get() = accelSensor != null
+
+    @Volatile
+    var controllerLayout: ControllerLayout = ControllerLayout.DS4_LANDSCAPE
 
     @Volatile
     var displayRotation: Int = Surface.ROTATION_90
@@ -195,24 +376,43 @@ class ImuTracker(
     var gyroMode: GyroMode = GyroMode.STEAM_NATIVE
 
     @Volatile
-    private var biasX: Float = initialBiasX
+    var antiDriftEnabled: Boolean = true
 
-    @Volatile
-    private var biasY: Float = initialBiasY
+    // Live bias array [x, y, z] in raw Android sensor frame (rad/s)
+    private val bias = floatArrayOf(initialBiasX, initialBiasY, initialBiasZ)
 
-    @Volatile
-    private var biasZ: Float = initialBiasZ
+    // Measured per-axis hardware noise standard deviation (rad/s)
+    private val noiseFloor = floatArrayOf(
+        initialNoiseX.coerceIn(0f, 0.05f),
+        initialNoiseY.coerceIn(0f, 0.05f),
+        initialNoiseZ.coerceIn(0f, 0.05f),
+    )
 
-    // Calibration state (accessed on sensor thread + main thread trigger)
+    private val zuptTracker = ZuptDriftTracker()
+
+    // Calibration state (300-sample trimmed-mean + stillness gating)
     private val calibrationLock = Any()
     private var calibrating = false
-    private var calSamples = 0
-    private var calSumX = 0.0
-    private var calSumY = 0.0
-    private var calSumZ = 0.0
+    private var calCount = 0
+    private val calBufX = FloatArray(CALIBRATION_SAMPLE_COUNT)
+    private val calBufY = FloatArray(CALIBRATION_SAMPLE_COUNT)
+    private val calBufZ = FloatArray(CALIBRATION_SAMPLE_COUNT)
+    private var calRefAx = 0f
+    private var calRefAy = 0f
+    private var calRefAz = ImuMath.GRAVITY_MS2
+    private var calHasRefAccel = false
 
-    private val _calibrationProgress = MutableStateFlow<Float?>(null)
-    val calibrationProgress: StateFlow<Float?> = _calibrationProgress.asStateFlow()
+    // Latest raw accelerometer (for stillness gating & ZUPT)
+    @Volatile private var rawAx = 0f
+    @Volatile private var rawAy = 0f
+    @Volatile private var rawAz = ImuMath.GRAVITY_MS2
+
+    private val _calibrationStatus = MutableStateFlow(
+        CalibrationStatus(
+            noiseFloorDps = max(noiseFloor[0], max(noiseFloor[1], noiseFloor[2])) * ImuMath.RAD_TO_DEG,
+        ),
+    )
+    val calibrationStatus: StateFlow<CalibrationStatus> = _calibrationStatus.asStateFlow()
 
     // Lock-free latest scaled values read by UDP sender thread
     @Volatile var gyroX: Short = 0; private set
@@ -231,9 +431,11 @@ class ImuTracker(
 
     private val tempRemap = FloatArray(3)
     private var isRegistered = false
+    private var zuptUiEmitCounter = 0
 
     fun start() {
         if (isRegistered) return
+        zuptTracker.reset()
         val samplingPeriodUs = 5000 // 200 Hz
         gyroSensor?.let {
             sensorManager.registerListener(this, it, samplingPeriodUs)
@@ -253,17 +455,19 @@ class ImuTracker(
     fun startCalibration() {
         synchronized(calibrationLock) {
             if (gyroSensor == null) {
-                _calibrationProgress.value = null
+                _calibrationStatus.value = _calibrationStatus.value.copy(active = false, progress = 0f)
                 return
             }
             calibrating = true
-            calSamples = 0
-            calSumX = 0.0
-            calSumY = 0.0
-            calSumZ = 0.0
-            _calibrationProgress.value = 0f
+            calCount = 0
+            calHasRefAccel = false
+            zuptTracker.reset()
+            _calibrationStatus.value = _calibrationStatus.value.copy(
+                active = true,
+                progress = 0f,
+                movementWarning = false,
+            )
         }
-        // Ensure sensors are actively listening during calibration (even from Connect screen)
         if (!isRegistered) {
             start()
         }
@@ -286,77 +490,179 @@ class ImuTracker(
 
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
-            Sensor.TYPE_GYROSCOPE -> {
-                val rawX = event.values[0]
-                val rawY = event.values[1]
-                val rawZ = event.values[2]
+            Sensor.TYPE_GYROSCOPE -> handleGyroEvent(event.values[0], event.values[1], event.values[2])
+            Sensor.TYPE_ACCELEROMETER -> handleAccelEvent(event.values[0], event.values[1], event.values[2])
+        }
+    }
 
-                var finishedBias: Triple<Float, Float, Float>? = null
-                synchronized(calibrationLock) {
-                    if (calibrating) {
-                        calSumX += rawX
-                        calSumY += rawY
-                        calSumZ += rawZ
-                        calSamples++
-                        _calibrationProgress.value = calSamples.toFloat() / CALIBRATION_SAMPLE_COUNT
-                        if (calSamples >= CALIBRATION_SAMPLE_COUNT) {
-                            biasX = (calSumX / calSamples).toFloat()
-                            biasY = (calSumY / calSamples).toFloat()
-                            biasZ = (calSumZ / calSamples).toFloat()
-                            calibrating = false
-                            _calibrationProgress.value = null
-                            finishedBias = Triple(biasX, biasY, biasZ)
-                        }
+    private fun handleGyroEvent(rawX: Float, rawY: Float, rawZ: Float) {
+        var finishedResult: CalibrationResult? = null
+        synchronized(calibrationLock) {
+            if (calibrating) {
+                val ax = rawAx
+                val ay = rawAy
+                val az = rawAz
+                if (!calHasRefAccel) {
+                    calRefAx = ax
+                    calRefAy = ay
+                    calRefAz = az
+                    calHasRefAccel = true
+                }
+
+                val gyroMag = sqrt((rawX * rawX + rawY * rawY + rawZ * rawZ).toDouble()).toFloat()
+                val dAx = ax - calRefAx
+                val dAy = ay - calRefAy
+                val dAz = az - calRefAz
+                val accelShift = sqrt((dAx * dAx + dAy * dAy + dAz * dAz).toDouble()).toFloat()
+
+                // Motion gate: if bumped or moving, restart cleanly so bias is never corrupted
+                if (gyroMag > CAL_MAX_GYRO_RAD || accelShift > CAL_MAX_ACCEL_SHIFT_MS2) {
+                    calCount = 0
+                    calRefAx = ax
+                    calRefAy = ay
+                    calRefAz = az
+                    _calibrationStatus.value = _calibrationStatus.value.copy(
+                        active = true,
+                        progress = 0f,
+                        movementWarning = true,
+                    )
+                } else {
+                    calBufX[calCount] = rawX
+                    calBufY[calCount] = rawY
+                    calBufZ[calCount] = rawZ
+                    calCount++
+                    if (calCount % 10 == 0 || calCount >= CALIBRATION_SAMPLE_COUNT) {
+                        _calibrationStatus.value = _calibrationStatus.value.copy(
+                            active = true,
+                            progress = calCount.toFloat() / CALIBRATION_SAMPLE_COUNT,
+                            movementWarning = false,
+                        )
+                    }
+
+                    if (calCount >= CALIBRATION_SAMPLE_COUNT) {
+                        val (bx, sx) = ImuMath.computeTrimmedMeanAndStd(calBufX, calCount)
+                        val (by, sy) = ImuMath.computeTrimmedMeanAndStd(calBufY, calCount)
+                        val (bz, sz) = ImuMath.computeTrimmedMeanAndStd(calBufZ, calCount)
+                        bias[0] = bx
+                        bias[1] = by
+                        bias[2] = bz
+                        noiseFloor[0] = sx.coerceIn(MIN_NOISE_FLOOR_RAD, 0.05f)
+                        noiseFloor[1] = sy.coerceIn(MIN_NOISE_FLOOR_RAD, 0.05f)
+                        noiseFloor[2] = sz.coerceIn(MIN_NOISE_FLOOR_RAD, 0.05f)
+                        calibrating = false
+                        zuptTracker.reset()
+                        val maxNoiseDps = max(noiseFloor[0], max(noiseFloor[1], noiseFloor[2])) *
+                            ImuMath.RAD_TO_DEG
+                        _calibrationStatus.value = CalibrationStatus(
+                            active = false,
+                            progress = 1f,
+                            movementWarning = false,
+                            noiseFloorDps = maxNoiseDps,
+                            zuptActive = true,
+                        )
+                        finishedResult = CalibrationResult(
+                            biasX = bx,
+                            biasY = by,
+                            biasZ = bz,
+                            noiseFloorX = noiseFloor[0],
+                            noiseFloorY = noiseFloor[1],
+                            noiseFloorZ = noiseFloor[2],
+                        )
                     }
                 }
-                finishedBias?.let { (bx, by, bz) ->
-                    onBiasCalibrated?.invoke(bx, by, bz)
-                }
-
-                val cx = rawX - biasX
-                val cy = rawY - biasY
-                val cz = rawZ - biasZ
-                ImuMath.remapToDs4Landscape(cx, cy, cz, displayRotation, tempRemap)
-
-                var gx = tempRemap[0]
-                var gy = tempRemap[1]
-                val gz = tempRemap[2]
-
-                remappedGyroXRad = gx
-                remappedGyroYRad = gy
-                remappedGyroZRad = gz
-
-                val sens = gyroSensitivity
-                if (invertGyroX) gx = -gx
-                if (invertGyroY) gy = -gy
-
-                gyroX = ImuMath.scaleGyroToDs4(gx * sens)
-                gyroY = ImuMath.scaleGyroToDs4(gy * sens)
-                gyroZ = ImuMath.scaleGyroToDs4(gz * sens)
-            }
-
-            Sensor.TYPE_ACCELEROMETER -> {
-                ImuMath.remapToDs4Landscape(
-                    event.values[0],
-                    event.values[1],
-                    event.values[2],
-                    displayRotation,
-                    tempRemap,
-                )
-                remappedAccelX = tempRemap[0]
-                remappedAccelY = tempRemap[1]
-                remappedAccelZ = tempRemap[2]
-
-                accelX = ImuMath.scaleAccelToDs4(tempRemap[0])
-                accelY = ImuMath.scaleAccelToDs4(tempRemap[1])
-                accelZ = ImuMath.scaleAccelToDs4(tempRemap[2])
             }
         }
+        finishedResult?.let { res ->
+            onCalibrationComplete?.invoke(res)
+        }
+
+        // Online ZUPT thermal drift tracking when anti-drift is enabled and not calibrating
+        val zuptLocked = if (antiDriftEnabled && !calibrating) {
+            zuptTracker.update(rawX, rawY, rawZ, rawAx, rawAy, rawAz, bias)
+        } else {
+            false
+        }
+
+        // Update UI ZUPT indicator lazily (~10 Hz) to avoid StateFlow churn on 200 Hz sensor thread
+        if (++zuptUiEmitCounter >= 20) {
+            zuptUiEmitCounter = 0
+            val cur = _calibrationStatus.value
+            if (!cur.active && cur.zuptActive != zuptLocked) {
+                _calibrationStatus.value = cur.copy(zuptActive = zuptLocked)
+            }
+        }
+
+        var cx = rawX - bias[0]
+        var cy = rawY - bias[1]
+        var cz = rawZ - bias[2]
+
+        // Adaptive soft deadband using measured per-axis hardware noise floor (2.6 * sigma)
+        if (antiDriftEnabled) {
+            val threshX = max(MIN_DEADBAND_RAD, noiseFloor[0] * NOISE_SIGMA_MULTIPLIER)
+            val threshY = max(MIN_DEADBAND_RAD, noiseFloor[1] * NOISE_SIGMA_MULTIPLIER)
+            val threshZ = max(MIN_DEADBAND_RAD, noiseFloor[2] * NOISE_SIGMA_MULTIPLIER)
+            cx = ImuMath.applySoftDeadband(cx, threshX)
+            cy = ImuMath.applySoftDeadband(cy, threshY)
+            cz = ImuMath.applySoftDeadband(cz, threshZ)
+        }
+
+        when (controllerLayout) {
+            ControllerLayout.WII_PORTRAIT -> {
+                ImuMath.remapPortraitWiiToDs4(cx, cy, cz, tempRemap)
+            }
+            ControllerLayout.DS4_LANDSCAPE -> {
+                ImuMath.remapToDs4Landscape(cx, cy, cz, displayRotation, tempRemap)
+            }
+        }
+
+        var gx = tempRemap[0]
+        var gy = tempRemap[1]
+        val gz = tempRemap[2]
+
+        remappedGyroXRad = gx
+        remappedGyroYRad = gy
+        remappedGyroZRad = gz
+
+        val sens = gyroSensitivity
+        if (invertGyroX) gx = -gx
+        if (invertGyroY) gy = -gy
+
+        gyroX = ImuMath.scaleGyroToDs4(gx * sens)
+        gyroY = ImuMath.scaleGyroToDs4(gy * sens)
+        gyroZ = ImuMath.scaleGyroToDs4(gz * sens)
+    }
+
+    private fun handleAccelEvent(ax: Float, ay: Float, az: Float) {
+        rawAx = ax
+        rawAy = ay
+        rawAz = az
+
+        when (controllerLayout) {
+            ControllerLayout.WII_PORTRAIT -> {
+                ImuMath.remapPortraitWiiToDs4(ax, ay, az, tempRemap)
+            }
+            ControllerLayout.DS4_LANDSCAPE -> {
+                ImuMath.remapToDs4Landscape(ax, ay, az, displayRotation, tempRemap)
+            }
+        }
+        remappedAccelX = tempRemap[0]
+        remappedAccelY = tempRemap[1]
+        remappedAccelZ = tempRemap[2]
+
+        accelX = ImuMath.scaleAccelToDs4(tempRemap[0])
+        accelY = ImuMath.scaleAccelToDs4(tempRemap[1])
+        accelZ = ImuMath.scaleAccelToDs4(tempRemap[2])
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     companion object {
-        const val CALIBRATION_SAMPLE_COUNT = 100
+        const val CALIBRATION_SAMPLE_COUNT = 300 // ~1.5 s at 200 Hz
+        const val CAL_MAX_GYRO_RAD = 0.14f       // ~8 deg/s motion rejection during calibration
+        const val CAL_MAX_ACCEL_SHIFT_MS2 = 0.45f
+        const val DEFAULT_NOISE_FLOOR_RAD = 0.0025f
+        const val MIN_NOISE_FLOOR_RAD = 0.001f
+        const val MIN_DEADBAND_RAD = 0.006f      // ~0.34 deg/s floor
+        const val NOISE_SIGMA_MULTIPLIER = 2.6f
     }
 }

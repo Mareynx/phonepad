@@ -49,6 +49,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.phonepad.ds4.data.ControllerSettings
 import com.phonepad.ds4.network.ConnectionTelemetry
+import com.phonepad.ds4.sensors.CalibrationStatus
+import com.phonepad.ds4.sensors.ControllerLayout
 import com.phonepad.ds4.sensors.GyroMode
 import com.phonepad.ds4.ui.theme.MonoTelemetryStyle
 import com.phonepad.ds4.ui.theme.PhonePadColors
@@ -58,6 +60,7 @@ import java.util.Locale
 fun ControllerScreen(
     telemetry: ConnectionTelemetry,
     settings: ControllerSettings,
+    calibrationStatus: CalibrationStatus,
     onInputChanged: (
         dpad: Int,
         buttonMask: Int,
@@ -78,22 +81,29 @@ fun ControllerScreen(
         f2Y: Int,
     ) -> Unit,
     onTactileClick: () -> Unit,
+    onToggleNunchuk: () -> Unit,
     onOpenSettings: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
     val context = LocalContext.current
     var showDisconnectDialog by remember { mutableStateOf(false) }
+    val isWiiMode = settings.controllerLayout == ControllerLayout.WII_PORTRAIT
 
     BackHandler {
         showDisconnectDialog = true
     }
 
-    // Lock fixed landscape (never sensor-rotates) + immersive edge-to-edge fullscreen + keep screen on
-    DisposableEffect(Unit) {
+    // Lock fixed orientation per controller layout (Portrait for Wii Remote, Landscape for DS4;
+    // never sensor-rotates) + immersive edge-to-edge fullscreen + keep screen on.
+    DisposableEffect(settings.controllerLayout) {
         val activity = context as? Activity
         val window = activity?.window
         if (activity != null && window != null) {
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            activity.requestedOrientation = if (isWiiMode) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            }
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             WindowCompat.setDecorFitsSystemWindows(window, false)
             val controller = WindowCompat.getInsetsController(window, window.decorView)
@@ -117,52 +127,89 @@ fun ControllerScreen(
             .fillMaxSize()
             .background(PhonePadColors.WarmObsidian),
     ) {
-        // Full-bleed raw multi-touch DS4 controller surface
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                GamepadTouchView(ctx).apply {
-                    analogDeadzone = settings.analogDeadzone
-                    setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
-                    listener = object : GamepadTouchView.Listener {
-                        override fun onInputChanged(
-                            dpad: Int,
-                            buttonMask: Int,
-                            special: Int,
-                            lx: Int,
-                            ly: Int,
-                            rx: Int,
-                            ry: Int,
-                            l2: Int,
-                            r2: Int,
-                            f1Active: Boolean,
-                            f1Id: Int,
-                            f1X: Int,
-                            f1Y: Int,
-                            f2Active: Boolean,
-                            f2Id: Int,
-                            f2X: Int,
-                            f2Y: Int,
-                        ) {
-                            onInputChanged(
-                                dpad, buttonMask, special,
-                                lx, ly, rx, ry, l2, r2,
-                                f1Active, f1Id, f1X, f1Y,
-                                f2Active, f2Id, f2X, f2Y,
-                            )
-                        }
+        if (isWiiMode) {
+            // Full-bleed raw multi-touch Portrait Wii Remote (emits DS4 internally)
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WiiRemoteTouchView(ctx).apply {
+                        analogDeadzone = settings.analogDeadzone
+                        nunchukEnabled = settings.wiiNunchukEnabled
+                        updateVisualTelemetry(
+                            telemetry.slotIndex,
+                            telemetry.ledR,
+                            telemetry.ledG,
+                            telemetry.ledB,
+                            telemetry.largeMotor,
+                            telemetry.smallMotor,
+                        )
+                        this.onInputChanged = onInputChanged
+                        this.onTactileClick = onTactileClick
+                    }
+                },
+                update = { view ->
+                    view.analogDeadzone = settings.analogDeadzone
+                    view.nunchukEnabled = settings.wiiNunchukEnabled
+                    view.updateVisualTelemetry(
+                        telemetry.slotIndex,
+                        telemetry.ledR,
+                        telemetry.ledG,
+                        telemetry.ledB,
+                        telemetry.largeMotor,
+                        telemetry.smallMotor,
+                    )
+                    view.onInputChanged = onInputChanged
+                    view.onTactileClick = onTactileClick
+                },
+            )
+        } else {
+            // Full-bleed raw multi-touch DS4 controller surface
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    GamepadTouchView(ctx).apply {
+                        analogDeadzone = settings.analogDeadzone
+                        setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
+                        listener = object : GamepadTouchView.Listener {
+                            override fun onInputChanged(
+                                dpad: Int,
+                                buttonMask: Int,
+                                special: Int,
+                                lx: Int,
+                                ly: Int,
+                                rx: Int,
+                                ry: Int,
+                                l2: Int,
+                                r2: Int,
+                                f1Active: Boolean,
+                                f1Id: Int,
+                                f1X: Int,
+                                f1Y: Int,
+                                f2Active: Boolean,
+                                f2Id: Int,
+                                f2X: Int,
+                                f2Y: Int,
+                            ) {
+                                onInputChanged(
+                                    dpad, buttonMask, special,
+                                    lx, ly, rx, ry, l2, r2,
+                                    f1Active, f1Id, f1X, f1Y,
+                                    f2Active, f2Id, f2X, f2Y,
+                                )
+                            }
 
-                        override fun onTactileClick() {
-                            onTactileClick()
+                            override fun onTactileClick() {
+                                onTactileClick()
+                            }
                         }
                     }
-                }
-            },
-            update = { view ->
-                view.analogDeadzone = settings.analogDeadzone
-                view.setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
-            },
-        )
+                },
+                update = { view ->
+                    view.analogDeadzone = settings.analogDeadzone
+                    view.setLightbarColor(telemetry.ledR, telemetry.ledG, telemetry.ledB)
+                },
+            )
+        }
 
         // Minimal translucent top-center telemetry pill (strictly out of thumb zones)
         val ledColor = Color(telemetry.ledR, telemetry.ledG, telemetry.ledB)
@@ -212,8 +259,50 @@ fun ControllerScreen(
                 ),
             )
 
-            // Optional active gyro mode pill
-            if (settings.gyroMode != GyroMode.STEAM_NATIVE) {
+            // Optional active gyro / Wii mode & Nunchuk quick toggle pills
+            if (isWiiMode) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (settings.wiiNunchukEnabled) PhonePadColors.SignalVermilionDim
+                            else PhonePadColors.RecessedWell,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (settings.wiiNunchukEnabled) PhonePadColors.SignalVermilion
+                            else PhonePadColors.HairlineEngraving,
+                            shape = RoundedCornerShape(4.dp),
+                        )
+                        .clickable { onToggleNunchuk() }
+                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        text = if (settings.wiiNunchukEnabled) "+NUNCHUK" else "WII",
+                        style = MonoTelemetryStyle.copy(
+                            fontSize = 9.sp,
+                            color = if (settings.wiiNunchukEnabled) PhonePadColors.SignalVermilion
+                            else PhonePadColors.TextSecondary,
+                        ),
+                    )
+                }
+                if (settings.antiDriftEnabled && calibrationStatus.zuptActive) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0x262DD4BF))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = "0-DRIFT",
+                            style = MonoTelemetryStyle.copy(
+                                fontSize = 8.5.sp,
+                                color = PhonePadColors.MintPhosphor,
+                            ),
+                        )
+                    }
+                }
+            } else if (settings.gyroMode != GyroMode.STEAM_NATIVE) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))

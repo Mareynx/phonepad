@@ -2,6 +2,7 @@ package com.phonepad.ds4
 
 import com.phonepad.ds4.protocol.PhonePadProtocol
 import com.phonepad.ds4.sensors.ImuMath
+import com.phonepad.ds4.sensors.ZuptDriftTracker
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -263,5 +264,77 @@ class PhonePadProtocolTest {
         assertTrue("Expected negative RY for upward pitch, got $dy", dy < -50)
         assertEquals(128, ImuMath.blendStickByte(128, 0))
         assertTrue(abs(dx) in 60..66)
+    }
+
+    @Test
+    fun imuMath_remapsPortraitWiiToDs4Properly() {
+        // Holding phone flat in portrait pointing at TV: Android accel = (0, 0, +9.80665)
+        // Maps to DS4 flat-on-table: (0, +9.80665, 0) -> wAccelY = +8192
+        val flatAccel = ImuMath.remapPortraitWiiToDs4(0f, 0f, ImuMath.GRAVITY_MS2)
+        assertArrayEquals(floatArrayOf(0f, ImuMath.GRAVITY_MS2, 0f), flatAccel, 1e-5f)
+        assertEquals(8192.toShort(), ImuMath.scaleAccelToDs4(flatAccel[1]))
+
+        // Pointing nose UP (+gx), Yawing LEFT (+gz), Rolling LEFT (-gy) -> (+X, +Y, +Z) in DS4 HID
+        val motion = ImuMath.remapPortraitWiiToDs4(1.2f, -0.5f, 0.8f)
+        assertArrayEquals(floatArrayOf(1.2f, 0.8f, 0.5f), motion, 1e-5f)
+    }
+
+    @Test
+    fun antiDrift_trimmedMeanRejectsOutliersAndSoftDeadbandSquelchesNoise() {
+        val samples = FloatArray(100) { 0.015f }
+        // Inject severe vibration spikes at ends (should be dropped by 20% trimmed mean)
+        samples[0] = 5.0f
+        samples[1] = -4.5f
+        samples[98] = 3.2f
+        samples[99] = -2.8f
+
+        val (mean, std) = ImuMath.computeTrimmedMeanAndStd(samples, samples.size)
+        assertEquals(0.015f, mean, 1e-4f)
+        assertTrue("Expected near-zero std after outlier trim, got $std", std < 0.001f)
+
+        // Soft deadband squelches micro-noise to exact 0, passes real movement 1:1
+        assertEquals(0f, ImuMath.applySoftDeadband(0.005f, 0.008f), 1e-6f)
+        assertEquals(0f, ImuMath.applySoftDeadband(-0.007f, 0.008f), 1e-6f)
+        assertEquals(0.50f, ImuMath.applySoftDeadband(0.50f, 0.008f), 1e-6f)
+        assertEquals(-0.50f, ImuMath.applySoftDeadband(-0.50f, 0.008f), 1e-6f)
+    }
+
+    @Test
+    fun zuptDriftTracker_cancelsThermalDriftWhenStillAndFreezesOnMotion() {
+        val tracker = ZuptDriftTracker(requiredStillSamples = 20, alpha = 0.05f)
+        val bias = floatArrayOf(0f, 0f, 0f)
+        val thermalDriftX = 0.018f
+        val thermalDriftZ = -0.012f
+
+        // Hold stationary for 120 samples -> ZUPT locks and pulls bias toward thermal drift
+        repeat(120) {
+            tracker.update(
+                rawGx = thermalDriftX,
+                rawGy = 0f,
+                rawGz = thermalDriftZ,
+                ax = 0f,
+                ay = 0f,
+                az = ImuMath.GRAVITY_MS2,
+                bias = bias,
+            )
+        }
+        assertTrue("Expected ZUPT still lock", tracker.isLockedStill)
+        assertEquals(thermalDriftX, bias[0], 0.002f)
+        assertEquals(thermalDriftZ, bias[2], 0.002f)
+
+        // Sudden Wii swing -> immediately unlocks without corrupting bias
+        val biasBeforeSwing = bias[0]
+        val lockedDuringSwing = tracker.update(
+            rawGx = 2.5f,
+            rawGy = 0.1f,
+            rawGz = -1.2f,
+            ax = 4.0f,
+            ay = 0f,
+            az = ImuMath.GRAVITY_MS2,
+            bias = bias,
+        )
+        assertEquals(false, lockedDuringSwing)
+        assertEquals(false, tracker.isLockedStill)
+        assertEquals(biasBeforeSwing, bias[0], 1e-6f)
     }
 }

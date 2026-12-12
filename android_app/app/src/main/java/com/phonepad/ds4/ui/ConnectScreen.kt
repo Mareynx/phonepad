@@ -63,6 +63,7 @@ import androidx.core.content.ContextCompat
 import com.phonepad.ds4.data.ControllerSettings
 import com.phonepad.ds4.network.DiscoveredHost
 import com.phonepad.ds4.protocol.PhonePadProtocol
+import com.phonepad.ds4.sensors.ControllerLayout
 import com.phonepad.ds4.ui.theme.MonoTelemetryStyle
 import com.phonepad.ds4.ui.theme.PhonePadColors
 import kotlin.math.cos
@@ -77,6 +78,7 @@ fun ConnectScreen(
     clientId: Int,
     settings: ControllerSettings,
     statusBanner: String?,
+    onSelectLayout: (ControllerLayout) -> Unit,
     onConnect: (host: String, port: Int) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -220,6 +222,58 @@ fun ConnectScreen(
                             color = PhonePadColors.CrimsonCoral,
                         ),
                     )
+                }
+            }
+
+            // === CONTROLLER LAYOUT SELECTOR (DS4 LANDSCAPE vs WII REMOTE PORTRAIT) ===
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(PhonePadColors.MachinedCharcoal)
+                    .border(1.dp, PhonePadColors.HairlineEngraving, RoundedCornerShape(10.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ControllerLayout.entries.forEach { layout ->
+                    val active = settings.controllerLayout == layout
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(
+                                if (active) PhonePadColors.SignalVermilionDim
+                                else PhonePadColors.RecessedWell,
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (active) PhonePadColors.SignalVermilion
+                                else PhonePadColors.HairlineEngraving,
+                                shape = RoundedCornerShape(7.dp),
+                            )
+                            .clickable { onSelectLayout(layout) }
+                            .padding(vertical = 10.dp, horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = if (layout == ControllerLayout.WII_PORTRAIT) "WII REMOTE" else "DUALSHOCK 4",
+                                style = MonoTelemetryStyle.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (active) PhonePadColors.SignalVermilion
+                                    else PhonePadColors.TextPrimary,
+                                ),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = if (layout == ControllerLayout.WII_PORTRAIT) "Portrait · Dolphin IMU"
+                                else "Landscape · Full DS4",
+                                fontSize = 10.sp,
+                                color = PhonePadColors.TextSecondary,
+                            )
+                        }
+                    }
                 }
             }
 

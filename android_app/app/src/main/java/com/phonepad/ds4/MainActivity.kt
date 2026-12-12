@@ -75,17 +75,25 @@ class MainActivity : ComponentActivity() {
             initialBiasX = settingsState.gyroBiasX,
             initialBiasY = settingsState.gyroBiasY,
             initialBiasZ = settingsState.gyroBiasZ,
-            onBiasCalibrated = { bx, by, bz ->
-                prefs.saveGyroBias(bx, by, bz)
+            initialNoiseX = settingsState.gyroNoiseX,
+            initialNoiseY = settingsState.gyroNoiseY,
+            initialNoiseZ = settingsState.gyroNoiseZ,
+            onCalibrationComplete = { result ->
+                prefs.saveCalibration(result)
                 runOnUiThread {
                     settingsState = settingsState.copy(
-                        gyroBiasX = bx,
-                        gyroBiasY = by,
-                        gyroBiasZ = bz,
+                        gyroBiasX = result.biasX,
+                        gyroBiasY = result.biasY,
+                        gyroBiasZ = result.biasZ,
+                        gyroNoiseX = result.noiseFloorX,
+                        gyroNoiseY = result.noiseFloorY,
+                        gyroNoiseZ = result.noiseFloorZ,
                     )
                 }
             },
         ).apply {
+            controllerLayout = settingsState.controllerLayout
+            antiDriftEnabled = settingsState.antiDriftEnabled
             gyroMode = settingsState.gyroMode
             gyroSensitivity = settingsState.gyroSensitivity
             invertGyroX = settingsState.invertGyroX
@@ -118,7 +126,7 @@ class MainActivity : ComponentActivity() {
                 val hosts by discoverer.hosts.collectAsState()
                 val scanning by discoverer.isScanning.collectAsState()
                 val telemetry by udpClient.telemetry.collectAsState()
-                val calProgress by imuTracker.calibrationProgress.collectAsState()
+                val calStatus by imuTracker.calibrationStatus.collectAsState()
 
                 LaunchedEffect(inControllerMode) {
                     if (inControllerMode) {
@@ -134,6 +142,7 @@ class MainActivity : ComponentActivity() {
                     ControllerScreen(
                         telemetry = telemetry,
                         settings = settingsState,
+                        calibrationStatus = calStatus,
                         onInputChanged = { dpad, buttons, special, lx, ly, rx, ry, l2, r2,
                             f1Active, f1Id, f1X, f1Y, f2Active, f2Id, f2X, f2Y ->
                             udpClient.updateTouchState(
@@ -144,6 +153,13 @@ class MainActivity : ComponentActivity() {
                             )
                         },
                         onTactileClick = { rumbleEngine.triggerTactileClick() },
+                        onToggleNunchuk = {
+                            applySettings(
+                                settingsState.copy(
+                                    wiiNunchukEnabled = !settingsState.wiiNunchukEnabled,
+                                ),
+                            )
+                        },
                         onOpenSettings = { showSettings = true },
                         onDisconnect = {
                             val err = telemetry.errorMessage
@@ -158,6 +174,9 @@ class MainActivity : ComponentActivity() {
                         clientId = prefs.clientId,
                         settings = settingsState,
                         statusBanner = statusBanner,
+                        onSelectLayout = { layout ->
+                            applySettings(settingsState.copy(controllerLayout = layout))
+                        },
                         onConnect = { host, port ->
                             connectToHost(host, port)
                         },
@@ -168,7 +187,7 @@ class MainActivity : ComponentActivity() {
                 if (showSettings) {
                     SettingsSheet(
                         settings = settingsState,
-                        calibrationProgress = calProgress,
+                        calibrationStatus = calStatus,
                         hasGyro = imuTracker.hasGyro,
                         onUpdateSettings = { updated ->
                             applySettings(updated)
@@ -243,6 +262,8 @@ class MainActivity : ComponentActivity() {
     private fun applySettings(updated: ControllerSettings) {
         settingsState = updated
         prefs.saveSettings(updated)
+        imuTracker.controllerLayout = updated.controllerLayout
+        imuTracker.antiDriftEnabled = updated.antiDriftEnabled
         imuTracker.gyroMode = updated.gyroMode
         imuTracker.gyroSensitivity = updated.gyroSensitivity
         imuTracker.invertGyroX = updated.invertGyroX

@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.phonepad.ds4.data.ControllerSettings
+import com.phonepad.ds4.sensors.CalibrationStatus
+import com.phonepad.ds4.sensors.ControllerLayout
 import com.phonepad.ds4.sensors.GyroMode
 import com.phonepad.ds4.ui.theme.MonoTelemetryStyle
 import com.phonepad.ds4.ui.theme.PhonePadColors
@@ -49,7 +51,7 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsSheet(
     settings: ControllerSettings,
-    calibrationProgress: Float?,
+    calibrationStatus: CalibrationStatus,
     hasGyro: Boolean,
     onUpdateSettings: (ControllerSettings) -> Unit,
     onCalibrateGyro: () -> Unit,
@@ -127,6 +129,95 @@ fun SettingsSheet(
                 HorizontalDivider(color = PhonePadColors.HairlineEngraving)
                 Spacer(Modifier.height(14.dp))
 
+                // --- CONTROLLER LAYOUT ---
+                SectionLabel("CONTROLLER UI LAYOUT (INTERNAL DS4)")
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    ControllerLayout.entries.forEach { layout ->
+                        val selected = settings.controllerLayout == layout
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    if (selected) PhonePadColors.SignalVermilionDim
+                                    else PhonePadColors.RecessedWell,
+                                )
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) PhonePadColors.SignalVermilion
+                                    else PhonePadColors.HairlineEngraving,
+                                    shape = RoundedCornerShape(8.dp),
+                                )
+                                .clickable {
+                                    onUpdateSettings(settings.copy(controllerLayout = layout))
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = layout.shortLabel,
+                                    style = MonoTelemetryStyle.copy(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) PhonePadColors.SignalVermilion
+                                        else PhonePadColors.TextPrimary,
+                                    ),
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = if (layout == ControllerLayout.WII_PORTRAIT) "Portrait · Dolphin"
+                                    else "Landscape · DS4",
+                                    fontSize = 10.sp,
+                                    color = PhonePadColors.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (settings.controllerLayout == ControllerLayout.WII_PORTRAIT) {
+                    Spacer(Modifier.height(10.dp))
+                    ToggleTile(
+                        modifier = Modifier.fillMaxWidth(),
+                        label = "WII NUNCHUK EXTENSION (STICK · C · Z)",
+                        checked = settings.wiiNunchukEnabled,
+                        onCheckedChange = { onUpdateSettings(settings.copy(wiiNunchukEnabled = it)) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(PhonePadColors.RecessedWell)
+                            .border(1.dp, PhonePadColors.HairlineEngraving, RoundedCornerShape(8.dp))
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            text = "DOLPHIN SDL/DS4 MAPPING REFERENCE",
+                            style = MonoTelemetryStyle.copy(
+                                fontSize = 10.sp,
+                                color = PhonePadColors.MintPhosphor,
+                            ),
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "A=Cross · B=R2 · 1=Square · 2=Circle · -=Share · +=Options · HOME=PS · Recenter=R3 · Nunchuk=L-Stick/L1/L2",
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            color = PhonePadColors.TextSecondary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = PhonePadColors.HairlineEngraving)
+                Spacer(Modifier.height(14.dp))
+
                 // --- GYRO MODE ---
                 SectionLabel("GYROSCOPE MODE")
                 Spacer(Modifier.height(8.dp))
@@ -182,20 +273,26 @@ fun SettingsSheet(
 
                 Spacer(Modifier.height(14.dp))
 
-                // --- CALIBRATE GYRO ---
+                // --- ADVANCED ANTI-DRIFT CALIBRATION ---
+                val isCalibrating = calibrationStatus.active
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(PhonePadColors.RecessedWell)
-                        .border(1.dp, PhonePadColors.HairlineEngraving, RoundedCornerShape(10.dp))
+                        .border(
+                            1.dp,
+                            if (calibrationStatus.movementWarning) PhonePadColors.AmberSignal
+                            else PhonePadColors.HairlineEngraving,
+                            RoundedCornerShape(10.dp),
+                        )
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "ZERO-RATE GYRO CALIBRATION",
+                            text = "PRECISION GYRO CALIBRATION",
                             style = MonoTelemetryStyle.copy(
                                 fontSize = 11.sp,
                                 color = PhonePadColors.TextPrimary,
@@ -204,25 +301,38 @@ fun SettingsSheet(
                         Spacer(Modifier.height(2.dp))
                         val calSub = when {
                             !hasGyro -> "No hardware gyroscope detected on device"
-                            calibrationProgress != null ->
-                                "Hold phone flat & still · ${(calibrationProgress * 100f).roundToInt()}%"
-                            else -> "Averages 100 stationary samples to remove drift"
+                            isCalibrating && calibrationStatus.movementWarning ->
+                                "Movement detected — place phone flat & still"
+                            isCalibrating ->
+                                "Sampling 300 pts (trimmed mean) · ${(calibrationStatus.progress * 100f).roundToInt()}%"
+                            else -> String.format(
+                                Locale.US,
+                                "Noise σ %.2f°/s · %s",
+                                calibrationStatus.noiseFloorDps,
+                                if (settings.antiDriftEnabled && calibrationStatus.zuptActive) "ZUPT Drift Locked"
+                                else "Place flat & tap Calibrate",
+                            )
                         }
                         Text(
                             text = calSub,
                             fontSize = 11.sp,
-                            color = if (calibrationProgress != null) PhonePadColors.MintPhosphor
-                            else PhonePadColors.TextSecondary,
+                            color = when {
+                                isCalibrating && calibrationStatus.movementWarning -> PhonePadColors.AmberSignal
+                                isCalibrating -> PhonePadColors.MintPhosphor
+                                settings.antiDriftEnabled && calibrationStatus.zuptActive -> PhonePadColors.MintPhosphor
+                                else -> PhonePadColors.TextSecondary
+                            },
                         )
-                        if (calibrationProgress != null) {
+                        if (isCalibrating) {
                             Spacer(Modifier.height(8.dp))
                             LinearProgressIndicator(
-                                progress = { calibrationProgress.coerceIn(0f, 1f) },
+                                progress = { calibrationStatus.progress.coerceIn(0f, 1f) },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(5.dp)
                                     .clip(RoundedCornerShape(3.dp)),
-                                color = PhonePadColors.MintPhosphor,
+                                color = if (calibrationStatus.movementWarning) PhonePadColors.AmberSignal
+                                else PhonePadColors.MintPhosphor,
                                 trackColor = PhonePadColors.HairlineEngraving,
                             )
                         }
@@ -230,7 +340,7 @@ fun SettingsSheet(
                     Spacer(Modifier.width(12.dp))
                     Button(
                         onClick = onCalibrateGyro,
-                        enabled = hasGyro && calibrationProgress == null,
+                        enabled = hasGyro && !isCalibrating,
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = PhonePadColors.SignalVermilion,
@@ -240,16 +350,25 @@ fun SettingsSheet(
                         ),
                     ) {
                         Text(
-                            text = if (calibrationProgress != null) "SAMPLING" else "CALIBRATE",
+                            text = if (isCalibrating) "SAMPLING" else "CALIBRATE",
                             style = MonoTelemetryStyle.copy(
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (calibrationProgress != null) PhonePadColors.TextEngraved
+                                color = if (isCalibrating) PhonePadColors.TextEngraved
                                 else PhonePadColors.WarmObsidian,
                             ),
                         )
                     }
                 }
+
+                Spacer(Modifier.height(10.dp))
+
+                ToggleTile(
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "ANTI-DRIFT FILTER (ZUPT + NOISE SQUELCH)",
+                    checked = settings.antiDriftEnabled,
+                    onCheckedChange = { onUpdateSettings(settings.copy(antiDriftEnabled = it)) },
+                )
 
                 Spacer(Modifier.height(14.dp))
 

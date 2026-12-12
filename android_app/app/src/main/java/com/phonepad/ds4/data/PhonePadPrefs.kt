@@ -3,10 +3,16 @@ package com.phonepad.ds4.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.phonepad.ds4.protocol.PhonePadProtocol
+import com.phonepad.ds4.sensors.CalibrationResult
+import com.phonepad.ds4.sensors.ControllerLayout
 import com.phonepad.ds4.sensors.GyroMode
+import com.phonepad.ds4.sensors.ImuTracker
 import java.security.SecureRandom
 
 data class ControllerSettings(
+    val controllerLayout: ControllerLayout = ControllerLayout.DS4_LANDSCAPE,
+    val wiiNunchukEnabled: Boolean = false,
+    val antiDriftEnabled: Boolean = true,
     val gyroMode: GyroMode = GyroMode.STEAM_NATIVE,
     val gyroSensitivity: Float = 1.0f,
     val invertGyroX: Boolean = false,
@@ -17,6 +23,9 @@ data class ControllerSettings(
     val gyroBiasX: Float = 0f,
     val gyroBiasY: Float = 0f,
     val gyroBiasZ: Float = 0f,
+    val gyroNoiseX: Float = ImuTracker.DEFAULT_NOISE_FLOOR_RAD,
+    val gyroNoiseY: Float = ImuTracker.DEFAULT_NOISE_FLOOR_RAD,
+    val gyroNoiseZ: Float = ImuTracker.DEFAULT_NOISE_FLOOR_RAD,
 )
 
 class PhonePadPrefs(context: Context) {
@@ -49,11 +58,18 @@ class PhonePadPrefs(context: Context) {
         }
 
     fun loadSettings(): ControllerSettings {
+        val layoutName = prefs.getString(KEY_CONTROLLER_LAYOUT, ControllerLayout.DS4_LANDSCAPE.name)
+        val controllerLayout = runCatching { ControllerLayout.valueOf(layoutName ?: "") }
+            .getOrDefault(ControllerLayout.DS4_LANDSCAPE)
+
         val modeName = prefs.getString(KEY_GYRO_MODE, GyroMode.STEAM_NATIVE.name)
         val gyroMode = runCatching { GyroMode.valueOf(modeName ?: "") }
             .getOrDefault(GyroMode.STEAM_NATIVE)
 
         return ControllerSettings(
+            controllerLayout = controllerLayout,
+            wiiNunchukEnabled = prefs.getBoolean(KEY_WII_NUNCHUK, false),
+            antiDriftEnabled = prefs.getBoolean(KEY_ANTI_DRIFT, true),
             gyroMode = gyroMode,
             gyroSensitivity = prefs.getFloat(KEY_GYRO_SENS, 1.0f).coerceIn(0.25f, 3.0f),
             invertGyroX = prefs.getBoolean(KEY_INVERT_X, false),
@@ -64,11 +80,17 @@ class PhonePadPrefs(context: Context) {
             gyroBiasX = prefs.getFloat(KEY_BIAS_X, 0f),
             gyroBiasY = prefs.getFloat(KEY_BIAS_Y, 0f),
             gyroBiasZ = prefs.getFloat(KEY_BIAS_Z, 0f),
+            gyroNoiseX = prefs.getFloat(KEY_NOISE_X, ImuTracker.DEFAULT_NOISE_FLOOR_RAD),
+            gyroNoiseY = prefs.getFloat(KEY_NOISE_Y, ImuTracker.DEFAULT_NOISE_FLOOR_RAD),
+            gyroNoiseZ = prefs.getFloat(KEY_NOISE_Z, ImuTracker.DEFAULT_NOISE_FLOOR_RAD),
         )
     }
 
     fun saveSettings(settings: ControllerSettings) {
         prefs.edit()
+            .putString(KEY_CONTROLLER_LAYOUT, settings.controllerLayout.name)
+            .putBoolean(KEY_WII_NUNCHUK, settings.wiiNunchukEnabled)
+            .putBoolean(KEY_ANTI_DRIFT, settings.antiDriftEnabled)
             .putString(KEY_GYRO_MODE, settings.gyroMode.name)
             .putFloat(KEY_GYRO_SENS, settings.gyroSensitivity.coerceIn(0.25f, 3.0f))
             .putBoolean(KEY_INVERT_X, settings.invertGyroX)
@@ -79,14 +101,20 @@ class PhonePadPrefs(context: Context) {
             .putFloat(KEY_BIAS_X, settings.gyroBiasX)
             .putFloat(KEY_BIAS_Y, settings.gyroBiasY)
             .putFloat(KEY_BIAS_Z, settings.gyroBiasZ)
+            .putFloat(KEY_NOISE_X, settings.gyroNoiseX)
+            .putFloat(KEY_NOISE_Y, settings.gyroNoiseY)
+            .putFloat(KEY_NOISE_Z, settings.gyroNoiseZ)
             .apply()
     }
 
-    fun saveGyroBias(bx: Float, by: Float, bz: Float) {
+    fun saveCalibration(result: CalibrationResult) {
         prefs.edit()
-            .putFloat(KEY_BIAS_X, bx)
-            .putFloat(KEY_BIAS_Y, by)
-            .putFloat(KEY_BIAS_Z, bz)
+            .putFloat(KEY_BIAS_X, result.biasX)
+            .putFloat(KEY_BIAS_Y, result.biasY)
+            .putFloat(KEY_BIAS_Z, result.biasZ)
+            .putFloat(KEY_NOISE_X, result.noiseFloorX)
+            .putFloat(KEY_NOISE_Y, result.noiseFloorY)
+            .putFloat(KEY_NOISE_Z, result.noiseFloorZ)
             .apply()
     }
 
@@ -95,6 +123,9 @@ class PhonePadPrefs(context: Context) {
         private const val KEY_CLIENT_ID = "client_id"
         private const val KEY_LAST_HOST = "last_host"
         private const val KEY_LAST_PORT = "last_port"
+        private const val KEY_CONTROLLER_LAYOUT = "controller_layout"
+        private const val KEY_WII_NUNCHUK = "wii_nunchuk_enabled"
+        private const val KEY_ANTI_DRIFT = "anti_drift_enabled"
         private const val KEY_GYRO_MODE = "gyro_mode"
         private const val KEY_GYRO_SENS = "gyro_sensitivity"
         private const val KEY_INVERT_X = "invert_gyro_x"
@@ -105,5 +136,8 @@ class PhonePadPrefs(context: Context) {
         private const val KEY_BIAS_X = "gyro_bias_x"
         private const val KEY_BIAS_Y = "gyro_bias_y"
         private const val KEY_BIAS_Z = "gyro_bias_z"
+        private const val KEY_NOISE_X = "gyro_noise_x"
+        private const val KEY_NOISE_Y = "gyro_noise_y"
+        private const val KEY_NOISE_Z = "gyro_noise_z"
     }
 }
