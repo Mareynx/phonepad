@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Low-latency wireless telemetry signal arcs above lightbar -->
+    <path
+        android:pathData="M41.5,31.5 Q54,22.5 66.5,31.5"
+        android:strokeWidth="2.1"
+        android:strokeColor="#55FF5722"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M45.8,35.4 Q54,29.4 62.2,35.4"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FF5722"
+        android:strokeLineCap="round" />
+
+    <!-- Subtle drop shadow under controller silhouette -->
+    <path
+        android:fillColor="#66000000"
+        android:pathData="M34.5,43.5 L73.5,43.5 C81.5,43.5 85.8,49.0 87.2,58.5 L88.6,69.5 C89.3,75.0 84.8,79.2 79.6,78.4 C75.8,77.8 73.2,74.8 71.2,71.2 L68.6,67.5 L39.4,67.5 L36.8,71.2 C34.8,74.8 32.2,77.8 28.4,78.4 C23.2,79.2 18.7,75.0 19.4,69.5 L20.8,58.5 C22.2,49.0 26.5,43.5 34.5,43.5 Z" />
+
+    <!-- Shoulder L1 / R1 machined bumpers -->
+    <path
+        android:fillColor="#2D323D"
+        android:pathData="M28.5,41.2 C28.5,39.4 30.2,38.2 32.8,38.2 L39.5,38.2 C40.8,38.2 41.5,39.0 41.5,40.2 L41.5,42.5 L28.5,42.5 Z" />
+    <path
+        android:fillColor="#2D323D"
+        android:pathData="M66.5,40.2 C66.5,39.0 67.2,38.2 68.5,38.2 L75.2,38.2 C77.8,38.2 79.5,39.4 79.5,41.2 L79.5,42.5 L66.5,42.5 Z" />
+
+    <!-- Main sculpted machined graphite DS4 silhouette -->
+    <path android:pathData="M34.5,41.5 L73.5,41.5 C81.2,41.5 85.4,47.0 86.8,56.2 L88.2,67.0 C88.9,72.5 84.5,76.8 79.4,76.0 C75.6,75.4 73.0,72.4 71.0,68.8 L68.4,65.2 L39.6,65.2 L37.0,68.8 C35.0,72.4 32.4,75.4 28.6,76.0 C23.5,76.8 19.1,72.5 19.8,67.0 L21.2,56.2 C22.6,47.0 26.8,41.5 34.5,41.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="41.5"
+                android:endX="54"
+                android:endY="76.5"
+                android:startColor="#2C313B"
+                android:centerColor="#21252D"
+                android:endColor="#171A20" />
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp 1dp industrial specular outline -->
+    <path
+        android:pathData="M34.5,41.5 L73.5,41.5 C81.2,41.5 85.4,47.0 86.8,56.2 L88.2,67.0 C88.9,72.5 84.5,76.8 79.4,76.0 C75.6,75.4 73.0,72.4 71.0,68.8 L68.4,65.2 L39.6,65.2 L37.0,68.8 C35.0,72.4 32.4,75.4 28.6,76.0 C23.5,76.8 19.1,72.5 19.8,67.0 L21.2,56.2 C22.6,47.0 26.8,41.5 34.5,41.5 Z"
+        android:strokeWidth="1.15"
+        android:strokeColor="#414857" />
+
+    <!-- Top Lightbar LED Pipe (Signal Vermilion) -->
+    <path
+        android:fillColor="#44FF5722"
+        android:pathData="M43.0,39.6 L65.0,39.6 C66.2,39.6 67.2,40.6 67.2,41.8 C67.2,43.0 66.2,44.0 65.0,44.0 L43.0,44.0 C41.8,44.0 40.8,43.0 40.8,41.8 C40.8,40.6 41.8,39.6 43.0,39.6 Z" />
+    <path
+        android:fillColor="#FF5722"
+        android:pathData="M44.2,40.5 L63.8,40.5 C64.5,40.5 65.1,41.1 65.1,41.8 C65.1,42.5 64.5,43.1 63.8,43.1 L44.2,43.1 C43.5,43.1 42.9,42.5 42.9,41.8 C42.9,41.1 43.5,40.5 44.2,40.5 Z" />
+
+    <!-- Recessed Multi-Touch Capacitive Touchpad Well -->
+    <path
+        android:fillColor="#0B0C0F"
+        android:strokeWidth="0.9"
+        android:strokeColor="#323845"
+        android:pathData="M44.0,45.2 L64.0,45.2 C65.1,45.2 66.0,46.1 66.0,47.2 L66.0,55.0 C66.0,56.1 65.1,57.0 64.0,57.0 L44.0,57.0 C42.9,57.0 42.0,56.1 42.0,55.0 L42.0,47.2 C42.0,46.1 42.9,45.2 44.0,45.2 Z" />
+
+    <!-- Touchpad capacitive Mint Phosphor touch ring & dot -->
+    <path
+        android:pathData="M54,47.8 A3.3,3.3 0 1,1 53.99,47.8 Z"
+        android:strokeWidth="0.9"
+        android:strokeColor="#882DD4BF" />
+    <path
+        android:fillColor="#2DD4BF"
+        android:pathData="M54,49.7 A1.4,1.4 0 1,1 53.99,49.7 Z" />
+
+    <!-- Left D-Pad Recessed Well & Precision Titanium Cross -->
+    <path
+        android:fillColor="#13151A"
+        android:strokeWidth="0.7"
+        android:strokeColor="#2B303A"
+        android:pathData="M32.5,46.2 A7.3,7.3 0 1,1 32.49,46.2 Z" />
+    <path
+        android:fillColor="#E5E8EE"
+        android:pathData="M31.0,48.6 L34.0,48.6 L34.0,52.0 L37.4,52.0 L37.4,55.0 L34.0,55.0 L34.0,58.4 L31.0,58.4 L31.0,55.0 L27.6,55.0 L27.6,52.0 L31.0,52.0 Z" />
+
+    <!-- Right PlayStation Face Cluster Recessed Well -->
+    <path
+        android:fillColor="#13151A"
+        android:strokeWidth="0.7"
+        android:strokeColor="#2B303A"
+        android:pathData="M75.5,46.2 A7.3,7.3 0 1,1 75.49,46.2 Z" />
+    <!-- Top: Triangle (Emerald #34D399) -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M75.5,47.6 A1.85,1.85 0 1,1 75.49,47.6 Z" />
+    <!-- Right: Circle (Coral #FB7185) -->
+    <path
+        android:fillColor="#FB7185"
+        android:pathData="M79.6,51.7 A1.85,1.85 0 1,1 79.59,51.7 Z" />
+    <!-- Bottom: Cross (Cobalt #60A5FA) -->
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M75.5,55.8 A1.85,1.85 0 1,1 75.49,55.8 Z" />
+    <!-- Left: Square (Orchid #E879F9) -->
+    <path
+        android:fillColor="#E879F9"
+        android:pathData="M71.4,51.7 A1.85,1.85 0 1,1 71.39,51.7 Z" />
+
+    <!-- Left Analog Stick Well & Cap -->
+    <path
+        android:fillColor="#0D0F13"
+        android:strokeWidth="0.9"
+        android:strokeColor="#3A414F"
+        android:pathData="M44.5,58.4 A5.2,5.2 0 1,1 44.49,58.4 Z" />
+    <path
+        android:fillColor="#2B303A"
+        android:strokeWidth="0.8"
+        android:strokeColor="#5A6375"
+        android:pathData="M44.5,60.3 A3.3,3.3 0 1,1 44.49,60.3 Z" />
+
+    <!-- Right Analog Stick Well & Cap -->
+    <path
+        android:fillColor="#0D0F13"
+        android:strokeWidth="0.9"
+        android:strokeColor="#3A414F"
+        android:pathData="M63.5,58.4 A5.2,5.2 0 1,1 63.49,58.4 Z" />
+    <path
+        android:fillColor="#2B303A"
+        android:strokeWidth="0.8"
+        android:strokeColor="#5A6375"
+        android:pathData="M63.5,60.3 A3.3,3.3 0 1,1 63.49,60.3 Z" />
+
+    <!-- Center PS Home Micro-Button -->
+    <path
+        android:fillColor="#14171D"
+        android:strokeWidth="0.7"
+        android:strokeColor="#4B5364"
+        android:pathData="M54,60.0 A2.1,2.1 0 1,1 53.99,60.0 Z" />
+</vector>

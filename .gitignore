@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Android / Gradle build artifacts
+android_app/.gradle/
+android_app/build/
+android_app/app/build/
+android_app/local.properties
+android_app/.idea/
+android_app/.kotlin/
+*.iml
+*.hprof
+.cxx/
+
+# Built APK binaries (generated locally via gradlew assembleDebug)
+pc_host/apk/*.apk
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log

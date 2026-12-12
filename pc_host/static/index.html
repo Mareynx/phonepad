@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhonePad // PP-DS4 Hardware Telemetry Console</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="chassis-shell">
+    <!-- TOP INSTRUMENT BAR -->
+    <header class="instrument-bar" role="banner">
+      <div class="brand-cluster">
+        <div class="brand-emblem" aria-hidden="true">
+          <span class="emblem-led"></span>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="2.5" y="5.5" width="19" height="13" rx="3" />
+            <circle cx="8" cy="12" r="2.2" />
+            <circle cx="16" cy="12" r="2.2" />
+            <line x1="10.5" y1="8.5" x2="13.5" y2="8.5" />
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <h1 class="brand-wordmark">PHONEPAD</h1>
+            <span class="model-code">PP-DS4 // LOW-LATENCY BRIDGE</span>
+          </div>
+          <div class="host-subtitle">
+            <span class="engraved-key">HOST</span>
+            <span id="host-name" class="mono-val">--</span>
+            <span class="sep-dot" aria-hidden="true">·</span>
+            <span class="engraved-key">DISCOVERY</span>
+            <span id="discovery-port-label" class="mono-val">:42421</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- ViGEmBus Driver LED Indicator -->
+      <div class="driver-status-wrap">
+        <button id="vigem-pill" class="instrument-pill vigem-pill" type="button" title="ViGEmBus virtual DualShock 4 driver status">
+          <span id="vigem-led" class="status-led led-amber" aria-hidden="true"></span>
+          <span id="vigem-text" class="pill-label">CHECKING ViGEmBus…</span>
+        </button>
+      </div>
+
+      <!-- Network / Ports / WS Telemetry Cluster -->
+      <div class="system-controls">
+        <label class="nic-control" for="ip-select">
+          <span class="engraved-key">LAN</span>
+          <select id="ip-select" class="machined-select" aria-label="Select LAN IPv4 Interface">
+            <option value="">Detecting NIC…</option>
+          </select>
+        </label>
+
+        <div class="instrument-pill port-pill" title="Binary UDP Gamepad Port">
+          <span class="engraved-key">UDP</span>
+          <span id="udp-port-label" class="mono-val">:42420</span>
+        </div>
+
+        <div id="ws-pill" class="instrument-pill ws-pill" title="Dashboard WebSocket Telemetry Stream">
+          <span id="ws-led" class="status-led led-amber" aria-hidden="true"></span>
+          <span id="ws-text" class="pill-label">WS INIT</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- CONDITIONAL MOCK-MODE DIAGNOSTIC BANNER -->
+    <section id="mock-banner" class="mock-banner" hidden aria-live="polite">
+      <div class="mock-banner-left">
+        <span class="status-led led-amber pulse" aria-hidden="true"></span>
+        <div class="mock-banner-copy">
+          <strong>MOCK MODE ACTIVE</strong> — ViGEmBus driver is not initialized. Inputs are visualized here, but Windows games will not see virtual DualShock 4 controllers yet.
+          <span id="vigem-error-detail" class="mock-error-detail"></span>
+        </div>
+      </div>
+      <div class="mock-banner-actions">
+        <code class="cmd-chip">.\scripts\setup_windows.ps1</code>
+        <button id="copy-setup-btn" class="tactile-btn btn-xs" type="button">COPY CMD</button>
+      </div>
+    </section>
+
+    <!-- MAIN WORKBENCH TWO-COLUMN GRID -->
+    <main class="workbench-grid">
+      <!-- LEFT COLUMN: PLAYER RACK + PAIRING BAY -->
+      <aside class="left-column" aria-label="Player Rack and Pairing Bay">
+        <!-- PLAYER RACK (SLOTS 1-4) -->
+        <section class="panel-module rack-module">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="section-index">01</span>
+              <h2 class="panel-title">PLAYER RACK</h2>
+            </div>
+            <span id="online-counter" class="counter-badge mono-val">0 / 4 ONLINE</span>
+          </div>
+
+          <div id="slot-rack" class="slot-rack" role="listbox" aria-label="Controller Slots 1 to 4">
+            <!-- Rendered and updated by app.js for Slots 0..3 -->
+          </div>
+        </section>
+
+        <!-- PAIRING & WI-FI APK BAY -->
+        <section class="panel-module pairing-module">
+          <div class="panel-header">
+            <div class="panel-title-group">
+              <span class="section-index">02</span>
+              <h2 class="panel-title">PAIRING &amp; APK BAY</h2>
+            </div>
+            <div class="segmented-tabs" role="tablist" aria-label="QR Code Mode">
+              <button id="tab-pair" class="seg-tab active" type="button" role="tab" aria-selected="true" aria-controls="panel-pair">
+                PAIR PHONE
+              </button>
+              <button id="tab-apk" class="seg-tab" type="button" role="tab" aria-selected="false" aria-controls="panel-apk">
+                INSTALL APK
+                <span id="apk-tab-dot" class="mini-dot" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- PAIR PHONE QR PANEL -->
+          <div id="panel-pair" class="qr-bay-body" role="tabpanel" aria-labelledby="tab-pair">
+            <div class="qr-stage">
+              <div class="qr-bezel">
+                <div class="qr-paper">
+                  <img id="qr-pair-img" class="qr-svg-img" alt="PhonePad pairing QR code" />
+                </div>
+              </div>
+              <div class="qr-meta">
+                <span class="engraved-label">HANDSET LINK URI</span>
+                <p class="qr-help">Scan in the PhonePad Android app to lock onto this PC immediately over LAN UDP.</p>
+                <div class="copy-pill-row">
+                  <code id="pair-addr-text" class="recessed-code mono-val">--:42420</code>
+                  <button id="copy-pair-btn" class="tactile-btn btn-xs" type="button">COPY</button>
+                </div>
+                <div class="qr-footnote">
+                  <span class="engraved-key">PROTO</span>
+                  <span class="mono-val">PP-V1 · 48B BIN</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ANDROID APK QR PANEL -->
+          <div id="panel-apk" class="qr-bay-body" role="tabpanel" aria-labelledby="tab-apk" hidden>
+            <div id="apk-available-view" class="qr-stage" hidden>
+              <div class="qr-bezel">
+                <div class="qr-paper">
+                  <img id="qr-apk-img" class="qr-svg-img" alt="PhonePad Android APK download QR code" />
+                </div>
+              </div>
+              <div class="qr-meta">
+                <span class="engraved-label">WI-FI SIDELOAD PACKAGE</span>
+                <p class="qr-help">Scan with any Android camera on the same Wi-Fi to download &amp; install the APK.</p>
+                <div class="apk-action-row">
+                  <a id="apk-download-link" class="tactile-btn btn-accent btn-xs" href="/download/phonepad.apk" download>
+                    DOWNLOAD APK
+                  </a>
+                  <span id="apk-size-label" class="mono-val muted-val">-- MB</span>
+                </div>
+                <div class="copy-pill-row">
+                  <code id="apk-url-text" class="recessed-code mono-val">--</code>
+                  <button id="copy-apk-btn" class="tactile-btn btn-xs" type="button">COPY</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="apk-unavailable-view" class="apk-empty-well">
+              <div class="apk-empty-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <rect x="6" y="2.5" width="12" height="19" rx="2" />
+                  <line x1="10" y1="18.5" x2="14" y2="18.5" />
+                  <line x1="9" y1="9" x2="15" y2="15" />
+                  <line x1="15" y1="9" x2="9" y2="15" />
+                </svg>
+              </div>
+              <div class="apk-empty-copy">
+                <span class="engraved-label">APK BINARY NOT BUILT YET</span>
+                <p class="qr-help">Build the Android client to place <code>pc_host/apk/phonepad.apk</code> here for 1-scan Wi-Fi distribution.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- RIGHT / CENTER MAIN STAGE: DS4 TELEMETRY BENCH -->
+      <section class="bench-column" aria-label="DualShock 4 Telemetry Bench">
+        <!-- BENCH HEADER -->
+        <div class="panel-module bench-stage">
+          <div class="bench-header">
+            <div class="bench-identity">
+              <div id="bench-lightbar-chip" class="bench-lightbar-chip" aria-hidden="true"></div>
+              <div class="bench-title-stack">
+                <div class="bench-title-line">
+                  <span id="bench-slot-tag" class="slot-tag mono-val">P1</span>
+                  <h2 id="bench-device-name" class="bench-device-name">Awaiting Handset</h2>
+                  <span id="bench-state-pill" class="state-pill state-offline">OFFLINE</span>
+                </div>
+                <div class="bench-subline">
+                  <span class="engraved-key">SPEC</span>
+                  <span class="mono-val">DUALSHOCK 4 REV.2 VIRTUAL BENCH</span>
+                  <span class="sep-dot" aria-hidden="true">·</span>
+                  <span class="engraved-key">LED</span>
+                  <span id="bench-rgb-readout" class="mono-val">RGB(59, 130, 246)</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="bench-actions">
+              <button id="bench-rumble-btn" class="tactile-btn" type="button" disabled>
+                <span class="btn-indicator" aria-hidden="true"></span>
+                RUMBLE TEST
+              </button>
+              <button id="steam-help-btn" class="tactile-btn" type="button" aria-haspopup="dialog" aria-controls="steam-modal">
+                STEAM INPUT SETUP
+              </button>
+            </div>
+          </div>
+
+          <!-- PRECISION CAD SVG DUALSHOCK 4 BLUEPRINT VISUALIZER -->
+          <div class="ds4-viewport">
+            <div class="blueprint-corner tl" aria-hidden="true">DS4 // CAD-01</div>
+            <div class="blueprint-corner tr" aria-hidden="true">POLL 60FPS UI</div>
+            <div class="blueprint-corner bl" aria-hidden="true">TP 1920×943</div>
+            <div class="blueprint-corner br" aria-hidden="true">STICK 8-BIT</div>
+
+            <svg id="ds4-svg" class="ds4-svg" viewBox="0 0 860 475" role="img" aria-label="DualShock 4 Live Hardware Telemetry Schematic">
+              <defs>
+                <!-- Micro-dot capacitive sensor pattern for touchpad -->
+                <pattern id="tp-dot-grid" width="10" height="10" patternUnits="userSpaceOnUse">
+                  <circle cx="5" cy="5" r="0.85" fill="#2A2E36" />
+                </pattern>
+                <!-- Subtle metallic body fill gradient -->
+                <linearGradient id="ds4-body-grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#22262C" />
+                  <stop offset="48%" stop-color="#191C21" />
+                  <stop offset="100%" stop-color="#14161A" />
+                </linearGradient>
+                <!-- Recessed well gradient -->
+                <radialGradient id="well-grad" cx="50%" cy="45%" r="55%">
+                  <stop offset="0%" stop-color="#090A0C" />
+                  <stop offset="85%" stop-color="#0E1014" />
+                  <stop offset="100%" stop-color="#16191F" />
+                </radialGradient>
+                <!-- Thumbstick puck shading -->
+                <radialGradient id="puck-grad" cx="42%" cy="36%" r="60%">
+                  <stop offset="0%" stop-color="#353A44" />
+                  <stop offset="65%" stop-color="#22262D" />
+                  <stop offset="100%" stop-color="#17191E" />
+                </radialGradient>
+                <!-- Soft LED glow filter -->
+                <filter id="led-glow" x="-30%" y="-80%" width="160%" height="260%">
+                  <feGaussianBlur stdDeviation="5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <!-- Clip path for capacitive touchpad crosshairs -->
+                <clipPath id="tp-clip">
+                  <rect x="305" y="88" width="250" height="122" rx="7" />
+                </clipPath>
+              </defs>
+
+              <!-- SUBTLE CAD ENGINEERING GUIDES -->
+              <g class="cad-guides" aria-hidden="true">
+                <line x1="430" y1="16" x2="430" y2="458" stroke="#1E2128" stroke-width="1" stroke-dasharray="3 5" />
+                <line x1="88" y1="212" x2="772" y2="212" stroke="#1E2128" stroke-width="1" stroke-dasharray="3 5" />
+                <line x1="158" y1="308" x2="702" y2="308" stroke="#1B1E24" stroke-width="1" stroke-dasharray="2 6" />
+              </g>
+
+              <!-- TOP-LEFT: L2 ANALOG TRIGGER TENSION METER + L1 BUMPER -->
+              <g class="shoulder-left">
+                <!-- L2 Meter Housing -->
+                <text x="118" y="34" class="svg-engraved" text-anchor="middle">L2 ANALOG</text>
+                <rect x="100" y="42" width="36" height="92" rx="4" class="trigger-well" />
+                <!-- Graduation ticks -->
+                <g class="trigger-ticks">
+                  <line x1="94" y1="46" x2="99" y2="46" />
+                  <line x1="96" y1="68" x2="99" y2="68" />
+                  <line x1="94" y1="88" x2="99" y2="88" />
+                  <line x1="96" y1="108" x2="99" y2="108" />
+                  <line x1="94" y1="130" x2="99" y2="130" />
+                </g>
+                <!-- Dynamic L2 Fill Bar (grows upward from y=130) -->
+                <rect id="svg-l2-fill" x="104" y="130" width="28" height="0" rx="2" class="trigger-fill" />
+                <rect id="svg-l2-cap" x="104" y="128" width="28" height="2" class="trigger-cap" opacity="0" />
+                <text id="svg-l2-val" x="118" y="150" class="svg-mono-val" text-anchor="middle">000</text>
+
+                <!-- L1 Bumper Switch -->
+                <g id="svg-btn-l1" class="ds4-switch">
+                  <path d="M 156 84 Q 204 68 256 78 L 256 98 Q 206 90 156 102 Z" class="bumper-shape" />
+                  <text x="205" y="92" class="svg-btn-label" text-anchor="middle">L1</text>
+                </g>
+              </g>
+
+              <!-- TOP-RIGHT: R2 ANALOG TRIGGER TENSION METER + R1 BUMPER -->
+              <g class="shoulder-right">
+                <text x="742" y="34" class="svg-engraved" text-anchor="middle">R2 ANALOG</text>
+                <rect x="724" y="42" width="36" height="92" rx="4" class="trigger-well" />
+                <g class="trigger-ticks">
+                  <line x1="761" y1="46" x2="766" y2="46" />
+                  <line x1="761" y1="68" x2="764" y2="68" />
+                  <line x1="761" y1="88" x2="766" y2="88" />
+                  <line x1="761" y1="108" x2="764" y2="108" />
+                  <line x1="761" y1="130" x2="766" y2="130" />
+                </g>
+                <!-- Dynamic R2 Fill Bar -->
+                <rect id="svg-r2-fill" x="728" y="130" width="28" height="0" rx="2" class="trigger-fill" />
+                <rect id="svg-r2-cap" x="728" y="128" width="28" height="2" class="trigger-cap" opacity="0" />
+                <text id="svg-r2-val" x="742" y="150" class="svg-mono-val" text-anchor="middle">000</text>
+
+                <!-- R1 Bumper Switch -->
+                <g id="svg-btn-r1" class="ds4-switch">
+                  <path d="M 704 84 Q 656 68 604 78 L 604 98 Q 654 90 704 102 Z" class="bumper-shape" />
+                  <text x="655" y="92" class="svg-btn-label" text-anchor="middle">R1</text>
+                </g>
+              </g>
+
+              <!-- SYNCED LIGHTBAR LED STRIP (TOP BRIDGE) -->
+              <g class="ds4-lightbar-assembly">
+                <rect x="330" y="44" width="200" height="16" rx="8" fill="#0B0C0E" stroke="#2A2E36" stroke-width="1" />
+                <rect id="svg-lightbar-glow" x="336" y="48" width="188" height="8" rx="4" fill="#3B82F6" opacity="0.55" filter="url(#led-glow)" />
+                <rect id="svg-lightbar-core" x="336" y="49" width="188" height="6" rx="3" fill="#3B82F6" />
+                <text x="430" y="34" class="svg-engraved" text-anchor="middle">LIGHTBAR PIPE</text>
+              </g>
+
+              <!-- DUALSHOCK 4 CHASSIS SILHOUETTE -->
+              <g class="ds4-chassis">
+                <!-- Outer ergonomic shell -->
+                <path
+                  d="M 272 78
+                     L 588 78
+                     C 644 78, 692 104, 712 158
+                     L 744 274
+                     C 762 342, 746 416, 696 436
+                     C 656 452, 622 422, 594 374
+                     L 578 352
+                     C 562 372, 536 382, 508 380
+                     L 474 374
+                     C 446 370, 414 370, 386 374
+                     L 352 380
+                     C 324 382, 298 372, 282 352
+                     L 266 374
+                     C 238 422, 204 452, 164 436
+                     C 114 416, 98 342, 116 274
+                     L 148 158
+                     C 168 104, 216 78, 272 78 Z"
+                  fill="url(#ds4-body-grad)"
+                  stroke="#323741"
+                  stroke-width="1.6"
+                />
+                <!-- Crisp inner machined chamfer line -->
+                <path
+                  d="M 274 86
+                     L 586 86
+                     C 638 86, 682 110, 701 160
+                     L 732 275
+                     C 748 336, 734 405, 691 423
+                     C 658 437, 628 411, 603 367
+                     L 584 338
+                     L 568 348
+                     C 554 364, 532 372, 509 370
+                     L 474 365
+                     C 445 361, 415 361, 386 365
+                     L 351 370
+                     C 328 372, 306 364, 292 348
+                     L 276 338
+                     L 257 367
+                     C 232 411, 202 437, 169 423
+                     C 126 405, 112 336, 128 275
+                     L 159 160
+                     C 178 110, 222 86, 274 86 Z"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.05)"
+                  stroke-width="1"
+                />
+                <!-- Subtle grip seam grooves -->
+                <path d="M 164 294 C 194 316, 224 338, 250 364" fill="none" stroke="#262A32" stroke-width="1.2" />
+                <path d="M 696 294 C 666 316, 636 338, 610 364" fill="none" stroke="#262A32" stroke-width="1.2" />
+              </g>
+
+              <!-- SHARE & OPTIONS VERTICAL PILLS -->
+              <g id="svg-btn-share" class="ds4-switch">
+                <text x="280" y="102" class="svg-micro-label" text-anchor="middle">SHARE</text>
+                <rect x="272" y="109" width="16" height="32" rx="8" class="pill-switch" />
+              </g>
+
+              <g id="svg-btn-options" class="ds4-switch">
+                <text x="580" y="102" class="svg-micro-label" text-anchor="middle">OPT</text>
+                <rect x="572" y="109" width="16" height="32" rx="8" class="pill-switch" />
+              </g>
+
+              <!-- RECESSED MULTI-TOUCH CAPACITIVE TOUCHPAD (250x122 ~= 1920x943) -->
+              <g id="svg-touchpad-group" class="touchpad-assembly">
+                <rect id="svg-tp-housing" x="305" y="88" width="250" height="122" rx="7" fill="#0B0C0E" stroke="#2E333D" stroke-width="1.4" />
+                <rect x="308" y="91" width="244" height="116" rx="5" fill="url(#tp-dot-grid)" />
+
+                <!-- Touchpad center crosshair watermark -->
+                <line x1="430" y1="96" x2="430" y2="202" stroke="#191D24" stroke-width="1" />
+                <line x1="313" y1="149" x2="547" y2="149" stroke="#191D24" stroke-width="1" />
+
+                <!-- Clipped Live Finger Tracking Layer -->
+                <g clip-path="url(#tp-clip)">
+                  <!-- Finger 1 (Signal Vermilion) -->
+                  <g id="svg-f1" opacity="0">
+                    <line id="svg-f1-x" x1="305" y1="149" x2="555" y2="149" stroke="rgba(255,87,34,0.35)" stroke-width="1" stroke-dasharray="3 3" />
+                    <line id="svg-f1-y" x1="430" y1="88" x2="430" y2="210" stroke="rgba(255,87,34,0.35)" stroke-width="1" stroke-dasharray="3 3" />
+                    <circle id="svg-f1-halo" cx="430" cy="149" r="16" fill="rgba(255,87,34,0.16)" stroke="#FF5722" stroke-width="1.5" />
+                    <circle id="svg-f1-core" cx="430" cy="149" r="4" fill="#FF5722" />
+                    <text id="svg-f1-tag" x="448" y="142" class="svg-finger-tag f1-tag">F1</text>
+                  </g>
+                  <!-- Finger 2 (Mint Phosphor) -->
+                  <g id="svg-f2" opacity="0">
+                    <line id="svg-f2-x" x1="305" y1="149" x2="555" y2="149" stroke="rgba(45,212,191,0.35)" stroke-width="1" stroke-dasharray="3 3" />
+                    <line id="svg-f2-y" x1="430" y1="88" x2="430" y2="210" stroke="rgba(45,212,191,0.35)" stroke-width="1" stroke-dasharray="3 3" />
+                    <circle id="svg-f2-halo" cx="430" cy="149" r="16" fill="rgba(45,212,191,0.16)" stroke="#2DD4BF" stroke-width="1.5" />
+                    <circle id="svg-f2-core" cx="430" cy="149" r="4" fill="#2DD4BF" />
+                    <text id="svg-f2-tag" x="448" y="142" class="svg-finger-tag f2-tag">F2</text>
+                  </g>
+                </g>
+
+                <!-- Touchpad Click Badge -->
+                <rect id="svg-tp-click-pill" x="503" y="95" width="44" height="16" rx="3" fill="#181A1E" stroke="#2A2E36" stroke-width="1" opacity="0.7" />
+                <text id="svg-tp-click-text" x="525" y="106" class="svg-micro-label" text-anchor="middle">CLICK</text>
+
+                <!-- Touchpad Coordinate Readout Bar -->
+                <text id="svg-tp-coords" x="430" y="226" class="svg-mono-micro" text-anchor="middle">F1 --,--   ·   F2 --,--</text>
+              </g>
+
+              <!-- SPEAKER MICRO-GRILLE (BETWEEN TOUCHPAD & PS BUTTON) -->
+              <g class="speaker-grille" aria-hidden="true">
+                <circle cx="412" cy="248" r="1.4" /><circle cx="421" cy="248" r="1.4" /><circle cx="430" cy="248" r="1.4" /><circle cx="439" cy="248" r="1.4" /><circle cx="448" cy="248" r="1.4" />
+                <circle cx="416.5" cy="256" r="1.4" /><circle cx="425.5" cy="256" r="1.4" /><circle cx="434.5" cy="256" r="1.4" /><circle cx="443.5" cy="256" r="1.4" />
+                <circle cx="421" cy="264" r="1.4" /><circle cx="430" cy="264" r="1.4" /><circle cx="439" cy="264" r="1.4" />
+              </g>
+
+              <!-- LEFT DECK: 8-WAY PRECISION D-PAD (CENTER: 215, 206) -->
+              <g class="dpad-cluster">
+                <circle cx="215" cy="206" r="62" fill="url(#well-grad)" stroke="#262A32" stroke-width="1.2" />
+                <!-- Diagonal quadrant indicator arcs -->
+                <circle id="svg-dpad-ne" cx="241" cy="180" r="4" class="dpad-diag-dot" />
+                <circle id="svg-dpad-se" cx="241" cy="232" r="4" class="dpad-diag-dot" />
+                <circle id="svg-dpad-sw" cx="189" cy="232" r="4" class="dpad-diag-dot" />
+                <circle id="svg-dpad-nw" cx="189" cy="180" r="4" class="dpad-diag-dot" />
+
+                <!-- D-Pad UP -->
+                <g id="svg-dpad-up" class="dpad-arm">
+                  <path d="M 200 156 L 230 156 L 230 184 L 215 198 L 200 184 Z" class="dpad-key" />
+                  <polygon points="215,164 221,174 209,174" class="dpad-glyph" />
+                </g>
+                <!-- D-Pad RIGHT -->
+                <g id="svg-dpad-right" class="dpad-arm">
+                  <path d="M 265 191 L 265 221 L 237 221 L 223 206 L 237 191 Z" class="dpad-key" />
+                  <polygon points="257,206 247,212 247,200" class="dpad-glyph" />
+                </g>
+                <!-- D-Pad DOWN -->
+                <g id="svg-dpad-down" class="dpad-arm">
+                  <path d="M 200 256 L 230 256 L 230 228 L 215 214 L 200 228 Z" class="dpad-key" />
+                  <polygon points="215,248 221,238 209,238" class="dpad-glyph" />
+                </g>
+                <!-- D-Pad LEFT -->
+                <g id="svg-dpad-left" class="dpad-arm">
+                  <path d="M 165 191 L 165 221 L 193 221 L 207 206 L 193 191 Z" class="dpad-key" />
+                  <polygon points="173,206 183,212 183,200" class="dpad-glyph" />
+                </g>
+                <!-- Center pivot -->
+                <circle cx="215" cy="206" r="6" fill="#111317" stroke="#2A2E36" stroke-width="1" />
+              </g>
+
+              <!-- RIGHT DECK: PLAYSTATION ACTION BUTTONS (CENTER: 645, 206) -->
+              <g class="face-buttons-cluster">
+                <circle cx="645" cy="206" r="64" fill="url(#well-grad)" stroke="#262A32" stroke-width="1.2" />
+
+                <!-- TRIANGLE (TOP: 645, 165) -->
+                <g id="svg-btn-triangle" class="face-btn btn-triangle">
+                  <circle cx="645" cy="165" r="20" class="face-cap" />
+                  <polygon points="645,155 654.5,172 635.5,172" fill="none" stroke="#34D399" stroke-width="2.2" stroke-linejoin="round" />
+                </g>
+
+                <!-- CIRCLE (RIGHT: 686, 206) -->
+                <g id="svg-btn-circle" class="face-btn btn-circle">
+                  <circle cx="686" cy="206" r="20" class="face-cap" />
+                  <circle cx="686" cy="206" r="8.5" fill="none" stroke="#FB7185" stroke-width="2.2" />
+                </g>
+
+                <!-- CROSS (BOTTOM: 645, 247) -->
+                <g id="svg-btn-cross" class="face-btn btn-cross">
+                  <circle cx="645" cy="247" r="20" class="face-cap" />
+                  <line x1="638" y1="240" x2="652" y2="254" stroke="#60A5FA" stroke-width="2.2" stroke-linecap="round" />
+                  <line x1="652" y1="240" x2="638" y2="254" stroke="#60A5FA" stroke-width="2.2" stroke-linecap="round" />
+                </g>
+
+                <!-- SQUARE (LEFT: 604, 206) -->
+                <g id="svg-btn-square" class="face-btn btn-square">
+                  <circle cx="604" cy="206" r="20" class="face-cap" />
+                  <rect x="596" y="198" width="16" height="16" rx="1.5" fill="none" stroke="#E879F9" stroke-width="2.2" />
+                </g>
+              </g>
+
+              <!-- LOWER CENTER: LEFT ANALOG STICK WELL (CENTER: 318, 308) -->
+              <g id="svg-stick-l-group" class="stick-assembly">
+                <!-- Outer L3 click ring -->
+                <circle id="svg-l3-ring" cx="318" cy="308" r="56" class="stick-click-ring" />
+                <!-- Recessed bowl -->
+                <circle cx="318" cy="308" r="50" fill="url(#well-grad)" stroke="#2E333D" stroke-width="1.3" />
+                <!-- Calibration rings: 100%, 50%, 10% deadzone -->
+                <circle cx="318" cy="308" r="36" fill="none" stroke="#22262E" stroke-width="1" />
+                <circle cx="318" cy="308" r="18" fill="none" stroke="#1E222A" stroke-width="1" stroke-dasharray="2 3" />
+                <circle cx="318" cy="308" r="5" fill="none" stroke="#2A2E36" stroke-width="1" />
+                <!-- Fine crosshairs -->
+                <line x1="274" y1="308" x2="362" y2="308" stroke="#1B1F26" stroke-width="1" />
+                <line x1="318" y1="264" x2="318" y2="352" stroke="#1B1F26" stroke-width="1" />
+                <!-- Vector tether line -->
+                <line id="svg-ls-vec" x1="318" y1="308" x2="318" y2="308" stroke="#FF5722" stroke-width="1.6" stroke-linecap="round" opacity="0.85" />
+                <!-- Moving Stick Puck -->
+                <g id="svg-ls-puck" transform="translate(318, 308)">
+                  <circle cx="0" cy="0" r="19" fill="url(#puck-grad)" stroke="#484F5E" stroke-width="1.4" class="puck-outer" />
+                  <circle cx="0" cy="0" r="13" fill="none" stroke="#2B303A" stroke-width="1.2" />
+                  <circle cx="0" cy="0" r="2.6" fill="#FF5722" class="puck-dot" />
+                </g>
+                <text x="318" y="381" class="svg-engraved" text-anchor="middle">L-STICK / L3</text>
+                <text id="svg-ls-readout" x="318" y="395" class="svg-mono-micro" text-anchor="middle">X +0.00  Y +0.00</text>
+              </g>
+
+              <!-- LOWER CENTER: RIGHT ANALOG STICK WELL (CENTER: 542, 308) -->
+              <g id="svg-stick-r-group" class="stick-assembly">
+                <circle id="svg-r3-ring" cx="542" cy="308" r="56" class="stick-click-ring" />
+                <circle cx="542" cy="308" r="50" fill="url(#well-grad)" stroke="#2E333D" stroke-width="1.3" />
+                <circle cx="542" cy="308" r="36" fill="none" stroke="#22262E" stroke-width="1" />
+                <circle cx="542" cy="308" r="18" fill="none" stroke="#1E222A" stroke-width="1" stroke-dasharray="2 3" />
+                <circle cx="542" cy="308" r="5" fill="none" stroke="#2A2E36" stroke-width="1" />
+                <line x1="498" y1="308" x2="586" y2="308" stroke="#1B1F26" stroke-width="1" />
+                <line x1="542" y1="264" x2="542" y2="352" stroke="#1B1F26" stroke-width="1" />
+                <line id="svg-rs-vec" x1="542" y1="308" x2="542" y2="308" stroke="#FF5722" stroke-width="1.6" stroke-linecap="round" opacity="0.85" />
+                <g id="svg-rs-puck" transform="translate(542, 308)">
+                  <circle cx="0" cy="0" r="19" fill="url(#puck-grad)" stroke="#484F5E" stroke-width="1.4" class="puck-outer" />
+                  <circle cx="0" cy="0" r="13" fill="none" stroke="#2B303A" stroke-width="1.2" />
+                  <circle cx="0" cy="0" r="2.6" fill="#FF5722" class="puck-dot" />
+                </g>
+                <text x="542" y="381" class="svg-engraved" text-anchor="middle">R-STICK / R3</text>
+                <text id="svg-rs-readout" x="542" y="395" class="svg-mono-micro" text-anchor="middle">X +0.00  Y +0.00</text>
+              </g>
+
+              <!-- CENTER PS HOME BUTTON (430, 310) -->
+              <g id="svg-btn-ps" class="ds4-switch ps-switch">
+                <circle cx="430" cy="310" r="22" fill="#0B0C0E" stroke="#2A2E36" stroke-width="1.2" />
+                <circle cx="430" cy="310" r="17" class="ps-cap" />
+                <text x="430" y="314" class="svg-ps-label" text-anchor="middle">PS</text>
+              </g>
+            </svg>
+          </div>
+
+          <!-- 6-AXIS IMU, ARTIFICIAL HORIZON & HAPTICS/LATENCY TELEMETRY STRIP -->
+          <div class="telemetry-strip">
+            <!-- MODULE A: 6-AXIS IMU BARS -->
+            <div class="sub-module imu-module">
+              <div class="sub-header">
+                <span class="engraved-label">IMU-6DOF // GYRO &amp; ACCEL</span>
+                <span class="mono-micro">16 LSB/°s · 8192 LSB/g</span>
+              </div>
+
+              <div class="imu-groups">
+                <div class="axis-group">
+                  <div class="axis-group-head">
+                    <span class="engraved-key">GYRO</span>
+                    <span class="mono-micro">±250 °/s</span>
+                  </div>
+                  <div class="axis-row">
+                    <span class="axis-tag">GX</span>
+                    <div class="bi-meter">
+                      <div class="bi-zero"></div>
+                      <div id="bar-gx" class="bi-fill fill-gyro"></div>
+                    </div>
+                    <span id="val-gx" class="axis-num mono-val">+0.0</span>
+                  </div>
+                  <div class="axis-row">
+                    <span class="axis-tag">GY</span>
+                    <div class="bi-meter">
+                      <div class="bi-zero"></div>
+                      <div id="bar-gy" class="bi-fill fill-gyro"></div>
+                    </div>
+                    <span id="val-gy" class="axis-num mono-val">+0.0</span>
+                  </div>
+                  <div class="axis-row">
+                    <span class="axis-tag">GZ</span>
+                    <div class="bi-meter">
+                      <div class="bi-zero"></div>
+                      <div id="bar-gz" class="bi-fill fill-gyro"></div>
+                    </div>
+                    <span id="val-gz" class="axis-num mono-val">+0.0</span>
+                  </div>
+                </div>
+
+                <div class="axis-group">
+                  <div class="axis-group-head">
+                    <span class="engraved-key">ACCEL</span>
+                    <span class="mono-micro">±2.0 g</span>
+                  </div>
+                  <div class="axis-row">
+                    <span class="axis-tag">AX</span>
+                    <div class="bi-meter">
+                      <div class="bi-zero"></div>
+                      <div id="bar-ax" class="bi-fill fill-accel"></div>
+                    </div>
+                    <span id="val-ax" class="axis-num mono-val">+0.00</span>
+                  </div>
+                  <div class="axis-row">
+                    <span class="axis-tag">AY</span>
+                    <div class="bi-meter">
+                      <div class="bi-zero"></div>
+                      <div id="bar-ay" class="bi-fill fill-accel"></div>
+                    </div>
+                    <span id="val-ay" class="axis-num mono-val">+0.00</span>
+                  </div>
+                  <div class="axis-row">
+                    <span class="axis-tag">AZ</span>
+                    <div class="bi-meter">
+                      <div class="bi-zero"></div>
+                      <div id="bar-az" class="bi-fill fill-accel"></div>
+                    </div>
+                    <span id="val-az" class="axis-num mono-val">+1.00</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- MODULE B: 2D PITCH / ROLL ARTIFICIAL HORIZON -->
+            <div class="sub-module horizon-module">
+              <div class="sub-header">
+                <span class="engraved-label">ATTITUDE // HORIZON</span>
+                <span class="mono-micro">ACCEL</span>
+              </div>
+              <div class="horizon-body">
+                <svg class="horizon-svg" viewBox="0 0 150 150" aria-label="Pitch and Roll Artificial Horizon">
+                  <defs>
+                    <clipPath id="horizon-clip">
+                      <circle cx="75" cy="75" r="56" />
+                    </clipPath>
+                  </defs>
+                  <!-- Outer Instrument Bezel -->
+                  <circle cx="75" cy="75" r="68" fill="#0B0C0E" stroke="#2A2E36" stroke-width="1.2" />
+                  <!-- Bank angle ticks -->
+                  <g stroke="#5B6270" stroke-width="1.1">
+                    <line x1="75" y1="9" x2="75" y2="16" stroke="#FF5722" stroke-width="1.6" />
+                    <line x1="75" y1="11" x2="75" y2="16" transform="rotate(-30 75 75)" />
+                    <line x1="75" y1="11" x2="75" y2="16" transform="rotate(-60 75 75)" />
+                    <line x1="75" y1="11" x2="75" y2="16" transform="rotate(30 75 75)" />
+                    <line x1="75" y1="11" x2="75" y2="16" transform="rotate(60 75 75)" />
+                  </g>
+
+                  <!-- Rotating / Pitching Horizon Sphere -->
+                  <g clip-path="url(#horizon-clip)">
+                    <g id="horizon-rotor" transform="translate(75 75) rotate(0) translate(0 0)">
+                      <!-- Upper Sky -->
+                      <rect x="-120" y="-120" width="240" height="120" fill="#13171F" />
+                      <!-- Lower Ground -->
+                      <rect x="-120" y="0" width="240" height="120" fill="#1F1C1A" />
+                      <!-- Horizon Line -->
+                      <line x1="-120" y1="0" x2="120" y2="0" stroke="#FF5722" stroke-width="1.6" />
+                      <!-- Pitch Ladder -->
+                      <g stroke="#4B5362" stroke-width="1">
+                        <line x1="-22" y1="-16" x2="22" y2="-16" />
+                        <line x1="-12" y1="-32" x2="12" y2="-32" />
+                        <line x1="-22" y1="16" x2="22" y2="16" />
+                        <line x1="-12" y1="32" x2="12" y2="32" />
+                      </g>
+                    </g>
+                  </g>
+
+                  <!-- Inner Aperture Ring -->
+                  <circle cx="75" cy="75" r="56" fill="none" stroke="#303642" stroke-width="1.4" />
+
+                  <!-- Fixed Center Handset Reticle -->
+                  <g stroke="#EAECEF" stroke-width="1.8" stroke-linecap="round" fill="none">
+                    <line x1="47" y1="75" x2="64" y2="75" />
+                    <line x1="86" y1="75" x2="103" y2="75" />
+                    <circle cx="75" cy="75" r="3.2" stroke="#FF5722" />
+                  </g>
+                </svg>
+
+                <div class="attitude-readouts">
+                  <div class="att-stat">
+                    <span class="engraved-key">PITCH</span>
+                    <span id="val-pitch" class="mono-val">+0.0°</span>
+                  </div>
+                  <div class="att-stat">
+                    <span class="engraved-key">ROLL</span>
+                    <span id="val-roll" class="mono-val">+0.0°</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- MODULE C: HAPTIC MOTORS + ROLLING 60-SAMPLE RTT SPARKLINE -->
+            <div class="sub-module haptics-rtt-module">
+              <div class="haptics-block">
+                <div class="sub-header">
+                  <span class="engraved-label">HAPTIC DRV // RUMBLE</span>
+                  <span class="mono-micro">8-BIT PWM</span>
+                </div>
+                <div class="rumble-row">
+                  <span class="axis-tag">LF</span>
+                  <div class="uni-meter">
+                    <div id="bar-rumble-large" class="uni-fill fill-vermilion"></div>
+                  </div>
+                  <span id="val-rumble-large" class="axis-num mono-val">000</span>
+                </div>
+                <div class="rumble-row">
+                  <span class="axis-tag">HF</span>
+                  <div class="uni-meter">
+                    <div id="bar-rumble-small" class="uni-fill fill-amber"></div>
+                  </div>
+                  <span id="val-rumble-small" class="axis-num mono-val">000</span>
+                </div>
+              </div>
+
+              <div class="sparkline-block">
+                <div class="sub-header">
+                  <span class="engraved-label">LINK RTT // 60 SAMPLES</span>
+                  <span id="spark-now" class="mono-val spark-now">-- ms</span>
+                </div>
+                <div class="sparkline-well">
+                  <canvas id="rtt-canvas" width="260" height="64" aria-label="Rolling 60-sample RTT Latency Chart"></canvas>
+                </div>
+                <div class="spark-footer">
+                  <span><span class="engraved-key">MIN</span> <span id="spark-min" class="mono-val">--</span></span>
+                  <span><span class="engraved-key">AVG</span> <span id="spark-avg" class="mono-val">--</span></span>
+                  <span><span class="engraved-key">MAX</span> <span id="spark-max" class="mono-val">--</span></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- STEAM INPUT SETUP MODAL -->
+  <div id="steam-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="steam-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="panel-title-group">
+          <span class="section-index">DOC</span>
+          <h3 id="steam-modal-title" class="panel-title">STEAM INPUT // PLAYSTATION SETUP</h3>
+        </div>
+        <button id="steam-modal-close" class="tactile-btn btn-xs" type="button" aria-label="Close Steam Input Setup">ESC</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-lead">
+          PhonePad emulates native <strong>Sony DualShock 4</strong> gamepads via ViGEmBus, including 6-axis Gyro/Accel, multi-touch Trackpad, Lightbar RGB, and dual Rumble motors.
+        </p>
+        <ol class="setup-steps">
+          <li>
+            <span class="step-num">01</span>
+            <div>
+              <strong>Open Steam Settings</strong>
+              <p>Launch Steam on this PC and navigate to <code>Steam → Settings → Controller</code>.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num">02</span>
+            <div>
+              <strong>Enable PlayStation Controller Support</strong>
+              <p>Set <code>PlayStation Controller Support</code> to <strong>Enabled</strong> (or <em>Enabled in Games w/o Support</em> so native DS4 games keep Sony glyphs &amp; lightbars).</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num">03</span>
+            <div>
+              <strong>Verify Detected Handset</strong>
+              <p>Once a phone connects to a slot above, Steam lists it as <code>Wireless Controller</code>. Use <em>Test Device Inputs</em> to verify gyro &amp; touchpad.</p>
+            </div>
+          </li>
+          <li>
+            <span class="step-num">04</span>
+            <div>
+              <strong>Multi-Phone Couch Co-Op</strong>
+              <p>Connect up to 4 phones simultaneously (<code>P1–P4</code>). Each phone gets an isolated virtual DualShock 4 with its own Lightbar LED color.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+      <div class="modal-footer">
+        <span class="mono-micro">TIP: KEEP PC ON 5 GHz WI-FI OR ETHERNET FOR &lt;5ms RTT</span>
+        <button id="steam-modal-ok" class="tactile-btn btn-accent" type="button">UNDERSTOOD</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
