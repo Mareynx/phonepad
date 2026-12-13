@@ -54,6 +54,8 @@ fun SettingsSheet(
     settings: ControllerSettings,
     calibrationStatus: CalibrationStatus,
     hasGyro: Boolean,
+    gyroSourceLabel: String = "Hardware MEMS Gyro",
+    isVirtualGyro: Boolean = false,
     syncedLayout: SyncedLayoutSpec? = null,
     syncedLayoutRev: Int = 0,
     onUpdateSettings: (ControllerSettings) -> Unit,
@@ -360,7 +362,7 @@ fun SettingsSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "PRECISION GYRO CALIBRATION",
+                            text = if (isVirtualGyro) "VIRTUAL GYRO CALIBRATION" else "PRECISION GYRO CALIBRATION",
                             style = MonoTelemetryStyle.copy(
                                 fontSize = 11.sp,
                                 color = PhonePadColors.TextPrimary,
@@ -368,17 +370,24 @@ fun SettingsSheet(
                         )
                         Spacer(Modifier.height(2.dp))
                         val calSub = when {
-                            !hasGyro -> "No hardware gyroscope detected on device"
+                            !hasGyro -> "No motion sensors detected on device"
                             isCalibrating && calibrationStatus.movementWarning ->
                                 "Movement detected — place phone flat & still"
                             isCalibrating ->
                                 "Sampling 300 pts (trimmed mean) · ${(calibrationStatus.progress * 100f).roundToInt()}%"
+                            isVirtualGyro -> String.format(
+                                Locale.US,
+                                "%s · σ %.2f°/s",
+                                gyroSourceLabel,
+                                calibrationStatus.noiseFloorDps,
+                            )
                             else -> String.format(
                                 Locale.US,
-                                "Noise σ %.2f°/s · %s",
+                                "%s · σ %.2f°/s · %s",
+                                gyroSourceLabel,
                                 calibrationStatus.noiseFloorDps,
-                                if (settings.antiDriftEnabled && calibrationStatus.zuptActive) "ZUPT Drift Locked"
-                                else "Place flat & tap Calibrate",
+                                if (settings.antiDriftEnabled && calibrationStatus.zuptActive) "ZUPT Locked"
+                                else "Tap Calibrate",
                             )
                         }
                         Text(

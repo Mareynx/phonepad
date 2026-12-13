@@ -29,6 +29,14 @@ enum class GyroMode(val label: String, val shortLabel: String) {
     GYRO_AIM_RX_RY("Gyro Aim → RX/RY", "AIM"),
 }
 
+enum class GyroSource(val label: String) {
+    HARDWARE("Hardware MEMS Gyro"),
+    HARDWARE_UNCALIBRATED("Hardware Gyro (Uncalibrated)"),
+    VIRTUAL_ACCEL_MAG("Virtual Gyro (Accel + Compass)"),
+    VIRTUAL_ACCEL_ONLY("Virtual Gyro (Accel Pitch/Roll)"),
+    NONE("No Motion Sensors"),
+}
+
 data class CalibrationStatus(
     val active: Boolean = false,
     val progress: Float = 0f,
@@ -331,12 +339,215 @@ class ZuptDriftTracker(
 }
 
 /**
- * Hardware 200 Hz IMU tracker (Gyroscope + Accelerometer) supporting both Landscape DS4
- * and Portrait Wii Remote (Dolphin) axis frames, plus 4-stage anti-drift calibration:
- *   1. 300-sample motion-gated calibration (auto-pauses/resets on movement)
- *   2. 20% trimmed-mean bias + per-axis hardware noise-floor (sigma) measurement
- *   3. Continuous Zero-Velocity Update (ZUPT) thermal bias drift cancellation
- *   4. Adaptive C0 soft deadband squelching sub-noise micro-jitter to exact 0
+ * Zero-allocation software Virtual Gyroscope for gyro-less handsets (e.g. Samsung Galaxy A15 5G / SM-A156B).
+ *
+ * Synthesizes 3-axis body-frame angular velocity (rad/s) via gimbal-lock-free rotation matrix
+ * differentiation (R_delta = R_prev^T * R_curr) from Accelerometer + Magnetometer, with automatic
+ * fallback to pure-Accelerometer gravity-vector cross-product (Pitch/Roll) if compass data is absent.
+ */
+class VirtualGyroSynthesizer(
+    private val accelSmoothAlpha: Float = 0.35f,
+    private val magSmoothAlpha: Float = 0.25f,
+    private val omegaSmoothAlpha: Float = 0.42f,
+    private val deadbandRadPerSec: Float = 0.032f,
+) {
+    private var hasAccel = false
+    private var hasMag = false
+    private var sAx = 0f
+    private var sAy = 0f
+    private var sAz = ImuMath.GRAVITY_MS2
+    private var sMx = 0f
+    private var sMy = 0f
+    private var sMz = 0f
+
+    private var hasPrevRot = false
+    private var prevRotTimeNs = 0L
+    private val prevR = FloatArray(9)
+    private val currR = FloatArray(9)
+
+    private var hasPrevGrav = false
+    private var prevGravTimeNs = 0L
+    private var prevGx = 0f
+    private var prevGy = 0f
+    private var prevGz = 1f
+
+    private var outWx = 0f
+    private var outWy = 0f
+    private var outWz = 0f
+
+    fun reset() {
+        hasAccel = false
+        hasMag = false
+        hasPrevRot = false
+        hasPrevGrav = false
+        prevRotTimeNs = 0L
+        prevGravTimeNs = 0L
+        outWx = 0f
+        outWy = 0f
+        outWz = 0f
+    }
+
+    fun onMagSample(mx: Float, my: Float, mz: Float) {
+        if (!hasMag) {
+            sMx = mx
+            sMy = my
+            sMz = mz
+            hasMag = true
+        } else {
+            sMx += magSmoothAlpha * (mx - sMx)
+            sMy += magSmoothAlpha * (my - sMy)
+            sMz += magSmoothAlpha * (mz - sMz)
+        }
+    }
+
+    /**
+     * Updates synthesizer on an accelerometer event and writes synthesized (wx, wy, wz) rad/s into [outOmega].
+     * Returns true when a valid angular velocity sample was produced.
+     */
+    fun onAccelSample(
+        ax: Float,
+        ay: Float,
+        az: Float,
+        timestampNs: Long,
+        outOmega: FloatArray,
+    ): Boolean {
+        if (!hasAccel) {
+            sAx = ax
+            sAy = ay
+            sAz = az
+            hasAccel = true
+        } else {
+            sAx += accelSmoothAlpha * (ax - sAx)
+            sAy += accelSmoothAlpha * (ay - sAy)
+            sAz += accelSmoothAlpha * (az - sAz)
+        }
+
+        // Preferred path: Full 3-axis Pitch + Yaw + Roll from Accel + Magnetometer rotation matrix
+        if (hasMag && computeEnuRotationMatrix(sAx, sAy, sAz, sMx, sMy, sMz, currR)) {
+            if (hasPrevRot) {
+                val dt = (timestampNs - prevRotTimeNs) * 1e-9f
+                if (dt in 0.001f..0.25f) {
+                    // R_delta = prevR^T * currR; skew-symmetric off-diagonals give exact body-frame omega
+                    val r21 = prevR[2] * currR[1] + prevR[5] * currR[4] + prevR[8] * currR[7]
+                    val r12 = prevR[1] * currR[2] + prevR[4] * currR[5] + prevR[7] * currR[8]
+                    val r02 = prevR[0] * currR[2] + prevR[3] * currR[5] + prevR[6] * currR[8]
+                    val r20 = prevR[2] * currR[0] + prevR[5] * currR[3] + prevR[8] * currR[6]
+                    val r10 = prevR[1] * currR[0] + prevR[4] * currR[3] + prevR[7] * currR[6]
+                    val r01 = prevR[0] * currR[1] + prevR[3] * currR[4] + prevR[6] * currR[7]
+
+                    val inv2Dt = 0.5f / dt
+                    val rawWx = ((r21 - r12) * inv2Dt).coerceIn(-MAX_OMEGA_RAD, MAX_OMEGA_RAD)
+                    val rawWy = ((r02 - r20) * inv2Dt).coerceIn(-MAX_OMEGA_RAD, MAX_OMEGA_RAD)
+                    val rawWz = ((r10 - r01) * inv2Dt).coerceIn(-MAX_OMEGA_RAD, MAX_OMEGA_RAD)
+
+                    emitSmoothed(rawWx, rawWy, rawWz, outOmega)
+                    System.arraycopy(currR, 0, prevR, 0, 9)
+                    prevRotTimeNs = timestampNs
+                    return true
+                }
+            }
+            System.arraycopy(currR, 0, prevR, 0, 9)
+            prevRotTimeNs = timestampNs
+            hasPrevRot = true
+            outOmega[0] = 0f
+            outOmega[1] = 0f
+            outOmega[2] = 0f
+            return false
+        }
+
+        // Fallback path: Pure accelerometer Pitch + Roll via gravity vector rotation (g_curr x g_prev) / dt
+        val aMag = sqrt((sAx * sAx + sAy * sAy + sAz * sAz).toDouble()).toFloat()
+        if (aMag < 2.0f) return false
+        val gx = sAx / aMag
+        val gy = sAy / aMag
+        val gz = sAz / aMag
+
+        if (hasPrevGrav) {
+            val dt = (timestampNs - prevGravTimeNs) * 1e-9f
+            if (dt in 0.001f..0.25f) {
+                val invDt = 1f / dt
+                val rawWx = ((gy * prevGz - gz * prevGy) * invDt).coerceIn(-MAX_OMEGA_RAD, MAX_OMEGA_RAD)
+                val rawWy = ((gz * prevGx - gx * prevGz) * invDt).coerceIn(-MAX_OMEGA_RAD, MAX_OMEGA_RAD)
+                val rawWz = ((gx * prevGy - gy * prevGx) * invDt).coerceIn(-MAX_OMEGA_RAD, MAX_OMEGA_RAD)
+                emitSmoothed(rawWx, rawWy, rawWz, outOmega)
+                prevGx = gx
+                prevGy = gy
+                prevGz = gz
+                prevGravTimeNs = timestampNs
+                return true
+            }
+        }
+        prevGx = gx
+        prevGy = gy
+        prevGz = gz
+        prevGravTimeNs = timestampNs
+        hasPrevGrav = true
+        outOmega[0] = 0f
+        outOmega[1] = 0f
+        outOmega[2] = 0f
+        return false
+    }
+
+    private fun emitSmoothed(rawWx: Float, rawWy: Float, rawWz: Float, outOmega: FloatArray) {
+        outWx += omegaSmoothAlpha * (rawWx - outWx)
+        outWy += omegaSmoothAlpha * (rawWy - outWy)
+        outWz += omegaSmoothAlpha * (rawWz - outWz)
+        outOmega[0] = ImuMath.applySoftDeadband(outWx, deadbandRadPerSec)
+        outOmega[1] = ImuMath.applySoftDeadband(outWy, deadbandRadPerSec)
+        outOmega[2] = ImuMath.applySoftDeadband(outWz, deadbandRadPerSec)
+    }
+
+    companion object {
+        private const val MAX_OMEGA_RAD = 18f
+
+        /**
+         * Pure-math equivalent of Android SensorManager.getRotationMatrix() (device body -> world ENU).
+         */
+        fun computeEnuRotationMatrix(
+            ax: Float,
+            ay: Float,
+            az: Float,
+            mx: Float,
+            my: Float,
+            mz: Float,
+            outR: FloatArray,
+        ): Boolean {
+            val normA = sqrt((ax * ax + ay * ay + az * az).toDouble()).toFloat()
+            if (normA < 2.0f) return false
+
+            // H = M x A (world East in body coords)
+            val hx = my * az - mz * ay
+            val hy = mz * ax - mx * az
+            val hz = mx * ay - my * ax
+            val normH = sqrt((hx * hx + hy * hy + hz * hz).toDouble()).toFloat()
+            if (normH < 0.1f) return false
+
+            val invH = 1f / normH
+            val ex = hx * invH
+            val ey = hy * invH
+            val ez = hz * invH
+
+            val invA = 1f / normA
+            val ux = ax * invA
+            val uy = ay * invA
+            val uz = az * invA
+
+            // N = U x E (world North in body coords)
+            val nx = uy * ez - uz * ey
+            val ny = uz * ex - ux * ez
+            val nz = ux * ey - uy * ex
+
+            outR[0] = ex; outR[1] = ey; outR[2] = ez
+            outR[3] = nx; outR[4] = ny; outR[5] = nz
+            outR[6] = ux; outR[7] = uy; outR[8] = uz
+            return true
+        }
+    }
+}
+
+/**
+ * Hardware 200 Hz IMU tracker (Gyroscope + Accelerometer) with automatic Virtual Software Gyroscope
+ * fallback (Accelerometer + Compass) for phones without a physical gyro chip (e.g. Samsung SM-A156B).
  */
 class ImuTracker(
     context: Context,
@@ -351,10 +562,25 @@ class ImuTracker(
 
     private val sensorManager =
         context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val gyroSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    private val calGyroSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
+    private val uncalGyroSensor: Sensor? =
+        if (calGyroSensor == null) sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE_UNCALIBRATED) else null
+    private val activeGyroSensor: Sensor? = calGyroSensor ?: uncalGyroSensor
     private val accelSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    private val magSensor: Sensor? = sensorManager.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD)
 
-    val hasGyro: Boolean get() = gyroSensor != null
+    val gyroSource: GyroSource = when {
+        calGyroSensor != null -> GyroSource.HARDWARE
+        uncalGyroSensor != null -> GyroSource.HARDWARE_UNCALIBRATED
+        accelSensor != null && magSensor != null -> GyroSource.VIRTUAL_ACCEL_MAG
+        accelSensor != null -> GyroSource.VIRTUAL_ACCEL_ONLY
+        else -> GyroSource.NONE
+    }
+
+    val isVirtualGyro: Boolean
+        get() = gyroSource == GyroSource.VIRTUAL_ACCEL_MAG || gyroSource == GyroSource.VIRTUAL_ACCEL_ONLY
+
+    val hasGyro: Boolean get() = gyroSource != GyroSource.NONE
     val hasAccel: Boolean get() = accelSensor != null
 
     @Volatile
@@ -430,18 +656,26 @@ class ImuTracker(
     @Volatile var remappedAccelZ: Float = ImuMath.GRAVITY_MS2; private set
 
     private val tempRemap = FloatArray(3)
+    private val virtualGyro = VirtualGyroSynthesizer()
+    private val tempVirtualOmega = FloatArray(3)
     private var isRegistered = false
     private var zuptUiEmitCounter = 0
 
     fun start() {
         if (isRegistered) return
         zuptTracker.reset()
+        virtualGyro.reset()
         val samplingPeriodUs = 5000 // 200 Hz
-        gyroSensor?.let {
+        activeGyroSensor?.let {
             sensorManager.registerListener(this, it, samplingPeriodUs)
         }
         accelSensor?.let {
             sensorManager.registerListener(this, it, samplingPeriodUs)
+        }
+        if (isVirtualGyro) {
+            magSensor?.let {
+                sensorManager.registerListener(this, it, samplingPeriodUs)
+            }
         }
         isRegistered = true
     }
@@ -454,7 +688,7 @@ class ImuTracker(
 
     fun startCalibration() {
         synchronized(calibrationLock) {
-            if (gyroSensor == null) {
+            if (!hasGyro) {
                 _calibrationStatus.value = _calibrationStatus.value.copy(active = false, progress = 0f)
                 return
             }
@@ -462,6 +696,7 @@ class ImuTracker(
             calCount = 0
             calHasRefAccel = false
             zuptTracker.reset()
+            if (isVirtualGyro) virtualGyro.reset()
             _calibrationStatus.value = _calibrationStatus.value.copy(
                 active = true,
                 progress = 0f,
@@ -490,8 +725,18 @@ class ImuTracker(
 
     override fun onSensorChanged(event: SensorEvent) {
         when (event.sensor.type) {
-            Sensor.TYPE_GYROSCOPE -> handleGyroEvent(event.values[0], event.values[1], event.values[2])
-            Sensor.TYPE_ACCELEROMETER -> handleAccelEvent(event.values[0], event.values[1], event.values[2])
+            Sensor.TYPE_GYROSCOPE,
+            Sensor.TYPE_GYROSCOPE_UNCALIBRATED -> {
+                handleGyroEvent(event.values[0], event.values[1], event.values[2])
+            }
+            Sensor.TYPE_MAGNETIC_FIELD -> {
+                if (isVirtualGyro) {
+                    virtualGyro.onMagSample(event.values[0], event.values[1], event.values[2])
+                }
+            }
+            Sensor.TYPE_ACCELEROMETER -> {
+                handleAccelEvent(event.values[0], event.values[1], event.values[2], event.timestamp)
+            }
         }
     }
 
@@ -632,7 +877,7 @@ class ImuTracker(
         gyroZ = ImuMath.scaleGyroToDs4(gz * sens)
     }
 
-    private fun handleAccelEvent(ax: Float, ay: Float, az: Float) {
+    private fun handleAccelEvent(ax: Float, ay: Float, az: Float, timestampNs: Long) {
         rawAx = ax
         rawAy = ay
         rawAz = az
@@ -652,6 +897,11 @@ class ImuTracker(
         accelX = ImuMath.scaleAccelToDs4(tempRemap[0])
         accelY = ImuMath.scaleAccelToDs4(tempRemap[1])
         accelZ = ImuMath.scaleAccelToDs4(tempRemap[2])
+
+        // On gyro-less phones (e.g. Samsung SM-A156B), synthesize 3-axis gyro from Accel (+ Compass)
+        if (isVirtualGyro && virtualGyro.onAccelSample(ax, ay, az, timestampNs, tempVirtualOmega)) {
+            handleGyroEvent(tempVirtualOmega[0], tempVirtualOmega[1], tempVirtualOmega[2])
+        }
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

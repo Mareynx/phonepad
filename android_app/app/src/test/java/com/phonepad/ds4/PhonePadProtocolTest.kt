@@ -4,6 +4,7 @@ import com.phonepad.ds4.layout.SyncedLayoutSpec
 import com.phonepad.ds4.layout.parseActiveLayoutResponse
 import com.phonepad.ds4.protocol.PhonePadProtocol
 import com.phonepad.ds4.sensors.ImuMath
+import com.phonepad.ds4.sensors.VirtualGyroSynthesizer
 import com.phonepad.ds4.sensors.ZuptDriftTracker
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -620,5 +621,52 @@ class PhonePadProtocolTest {
         assertEquals(false, ctrls[0].invertFill)
         assertEquals(false, ctrls[1].invertAxis)
         assertEquals(true, ctrls[1].invertFill)
+    }
+
+    @Test
+    fun virtualGyroSynthesizer_recoversYawAndPitchFromAccelAndCompass() {
+        // Use alpha=1.0 for exact analytical verification of body-frame omega signs
+        val synth = VirtualGyroSynthesizer(
+            accelSmoothAlpha = 1.0f,
+            magSmoothAlpha = 1.0f,
+            omegaSmoothAlpha = 1.0f,
+            deadbandRadPerSec = 0.0f,
+        )
+        val out = FloatArray(3)
+        val g = ImuMath.GRAVITY_MS2
+        val dtNs = 20_000_000L // 20 ms -> 50 Hz
+        val dTheta = 0.04 // 0.04 rad over 0.02s -> exact 2.0 rad/s
+
+        // 1. Flat on table, yawing CCW (+Z): world North rotates clockwise in body frame
+        synth.onMagSample(0f, 40f, -20f)
+        synth.onAccelSample(0f, 0f, g, 1_000_000_000L, out)
+
+        val mx = (40.0 * kotlin.math.sin(dTheta)).toFloat()
+        val my = (40.0 * kotlin.math.cos(dTheta)).toFloat()
+        synth.onMagSample(mx, my, -20f)
+        val okYaw = synth.onAccelSample(0f, 0f, g, 1_000_000_000L + dtNs, out)
+        assertTrue(okYaw)
+        assertEquals(0f, out[0], 0.05f)
+        assertEquals(0f, out[1], 0.05f)
+        assertEquals(2.0f, out[2], 0.08f)
+
+        // 2. Accel-only fallback (no compass): pitching nose UP (+X) -> positive wx
+        val accelOnly = VirtualGyroSynthesizer(
+            accelSmoothAlpha = 1.0f,
+            magSmoothAlpha = 1.0f,
+            omegaSmoothAlpha = 1.0f,
+            deadbandRadPerSec = 0.0f,
+        )
+        accelOnly.onAccelSample(0f, 0f, g, 2_000_000_000L, out)
+        val okPitch = accelOnly.onAccelSample(
+            0f,
+            (g * kotlin.math.sin(dTheta)).toFloat(),
+            (g * kotlin.math.cos(dTheta)).toFloat(),
+            2_000_000_000L + dtNs,
+            out,
+        )
+        assertTrue(okPitch)
+        assertEquals(2.0f, out[0], 0.08f)
+        assertEquals(0f, out[1], 0.05f)
     }
 }

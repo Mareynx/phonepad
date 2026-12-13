@@ -211,6 +211,8 @@ class MainActivity : ComponentActivity() {
                         settings = settingsState,
                         calibrationStatus = calStatus,
                         hasGyro = imuTracker.hasGyro,
+                        gyroSourceLabel = imuTracker.gyroSource.label,
+                        isVirtualGyro = imuTracker.isVirtualGyro,
                         syncedLayout = syncedLayout,
                         syncedLayoutRev = syncedLayoutRev,
                         onUpdateSettings = { updated ->
