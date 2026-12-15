@@ -412,6 +412,23 @@ fun SettingsSheet(
                                 else PhonePadColors.MintPhosphor,
                                 trackColor = PhonePadColors.HairlineEngraving,
                             )
+                        } else if (hasGyro) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = String.format(
+                                    Locale.US,
+                                    "LIVE %d Hz · X %+.0f  Y %+.0f  Z %+.0f °/s",
+                                    calibrationStatus.gyroEventsPerSec,
+                                    calibrationStatus.liveGyroDpsX,
+                                    calibrationStatus.liveGyroDpsY,
+                                    calibrationStatus.liveGyroDpsZ,
+                                ),
+                                style = MonoTelemetryStyle.copy(
+                                    fontSize = 10.sp,
+                                    color = if (calibrationStatus.gyroEventsPerSec > 0) PhonePadColors.MintPhosphor
+                                    else PhonePadColors.AmberSignal,
+                                ),
+                            )
                         }
                     }
                     Spacer(Modifier.width(12.dp))

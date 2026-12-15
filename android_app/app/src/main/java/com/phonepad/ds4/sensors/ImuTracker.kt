@@ -43,6 +43,11 @@ data class CalibrationStatus(
     val movementWarning: Boolean = false,
     val noiseFloorDps: Float = 0f,
     val zuptActive: Boolean = false,
+    val gyroEventsPerSec: Int = 0,
+    val accelEventsPerSec: Int = 0,
+    val liveGyroDpsX: Float = 0f,
+    val liveGyroDpsY: Float = 0f,
+    val liveGyroDpsZ: Float = 0f,
 )
 
 data class CalibrationResult(
@@ -577,8 +582,13 @@ class ImuTracker(
         else -> GyroSource.NONE
     }
 
+    @Volatile
+    private var runtimeForceVirtualGyro = false
+
     val isVirtualGyro: Boolean
-        get() = gyroSource == GyroSource.VIRTUAL_ACCEL_MAG || gyroSource == GyroSource.VIRTUAL_ACCEL_ONLY
+        get() = runtimeForceVirtualGyro ||
+            gyroSource == GyroSource.VIRTUAL_ACCEL_MAG ||
+            gyroSource == GyroSource.VIRTUAL_ACCEL_ONLY
 
     val hasGyro: Boolean get() = gyroSource != GyroSource.NONE
     val hasAccel: Boolean get() = accelSensor != null
@@ -661,29 +671,58 @@ class ImuTracker(
     private var isRegistered = false
     private var zuptUiEmitCounter = 0
 
+    // Live sensor telemetry counters (for Settings diagnostics on Samsung/OEMs)
+    private var gyroEventCount = 0
+    private var accelEventCount = 0
+    private var lastRateCalcMs = 0L
+    @Volatile private var measuredGyroHz = 0
+    @Volatile private var measuredAccelHz = 0
+
+    private fun registerSensorSafe(sensor: Sensor): Boolean {
+        val minDelayUs = sensor.minDelay.coerceAtLeast(0)
+        // Request 200 Hz (5000us) or sensor's own minDelay, with maxReportLatencyUs=0 (no FIFO batching),
+        // falling back cleanly through Android standard game/UI rates if OEM rejects raw microsecond delays.
+        val preferredUs = max(5000, minDelayUs)
+        val candidates = intArrayOf(
+            preferredUs,
+            SensorManager.SENSOR_DELAY_GAME,
+            SensorManager.SENSOR_DELAY_UI,
+            SensorManager.SENSOR_DELAY_NORMAL,
+        )
+        for (delay in candidates) {
+            val ok = runCatching {
+                sensorManager.registerListener(this, sensor, delay, 0)
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
+    }
+
     fun start() {
         if (isRegistered) return
         zuptTracker.reset()
         virtualGyro.reset()
-        val samplingPeriodUs = 5000 // 200 Hz
-        activeGyroSensor?.let {
-            sensorManager.registerListener(this, it, samplingPeriodUs)
-        }
-        accelSensor?.let {
-            sensorManager.registerListener(this, it, samplingPeriodUs)
-        }
+        gyroEventCount = 0
+        accelEventCount = 0
+        lastRateCalcMs = android.os.SystemClock.elapsedRealtime()
+
+        val gyroRegistered = activeGyroSensor?.let { registerSensorSafe(it) } ?: false
+        val accelRegistered = accelSensor?.let { registerSensorSafe(it) } ?: false
+
+        // If hardware gyro registration unexpectedly failed on an OEM HAL, fall back to Virtual Gyro
+        runtimeForceVirtualGyro = !gyroRegistered && accelRegistered
         if (isVirtualGyro) {
-            magSensor?.let {
-                sensorManager.registerListener(this, it, samplingPeriodUs)
-            }
+            magSensor?.let { registerSensorSafe(it) }
         }
-        isRegistered = true
+        isRegistered = gyroRegistered || accelRegistered
     }
 
     fun stop() {
         if (!isRegistered) return
-        sensorManager.unregisterListener(this)
+        runCatching { sensorManager.unregisterListener(this) }
         isRegistered = false
+        measuredGyroHz = 0
+        measuredAccelHz = 0
     }
 
     fun startCalibration() {
@@ -828,12 +867,30 @@ class ImuTracker(
             false
         }
 
-        // Update UI ZUPT indicator lazily (~10 Hz) to avoid StateFlow churn on 200 Hz sensor thread
-        if (++zuptUiEmitCounter >= 20) {
+        // Update UI diagnostics & ZUPT indicator lazily (~5-10 Hz) to avoid StateFlow churn on sensor thread
+        gyroEventCount++
+        val nowMs = android.os.SystemClock.elapsedRealtime()
+        val dtRateMs = nowMs - lastRateCalcMs
+        if (dtRateMs >= 500L) {
+            measuredGyroHz = ((gyroEventCount * 1000L) / dtRateMs).toInt()
+            measuredAccelHz = ((accelEventCount * 1000L) / dtRateMs).toInt()
+            gyroEventCount = 0
+            accelEventCount = 0
+            lastRateCalcMs = nowMs
+        }
+
+        if (++zuptUiEmitCounter >= 15) {
             zuptUiEmitCounter = 0
             val cur = _calibrationStatus.value
-            if (!cur.active && cur.zuptActive != zuptLocked) {
-                _calibrationStatus.value = cur.copy(zuptActive = zuptLocked)
+            if (!cur.active) {
+                _calibrationStatus.value = cur.copy(
+                    zuptActive = zuptLocked,
+                    gyroEventsPerSec = measuredGyroHz,
+                    accelEventsPerSec = measuredAccelHz,
+                    liveGyroDpsX = remappedGyroXRad * ImuMath.RAD_TO_DEG,
+                    liveGyroDpsY = remappedGyroYRad * ImuMath.RAD_TO_DEG,
+                    liveGyroDpsZ = remappedGyroZRad * ImuMath.RAD_TO_DEG,
+                )
             }
         }
 
@@ -878,6 +935,7 @@ class ImuTracker(
     }
 
     private fun handleAccelEvent(ax: Float, ay: Float, az: Float, timestampNs: Long) {
+        accelEventCount++
         rawAx = ax
         rawAy = ay
         rawAz = az

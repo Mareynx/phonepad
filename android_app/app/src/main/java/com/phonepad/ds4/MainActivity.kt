@@ -148,10 +148,14 @@ class MainActivity : ComponentActivity() {
                     imuTracker.controllerLayout = effectiveImuLayout
                 }
 
-                LaunchedEffect(inControllerMode) {
+                LaunchedEffect(inControllerMode, showSettings) {
                     if (inControllerMode) {
                         discoverer.stop()
                         imuTracker.start()
+                    } else if (showSettings) {
+                        // Keep IMU live while Settings is open so live gyro Hz & calibration work from lobby
+                        imuTracker.start()
+                        discoverer.start()
                     } else {
                         imuTracker.stop()
                         discoverer.start()

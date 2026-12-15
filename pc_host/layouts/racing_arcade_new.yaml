@@ -55,10 +55,10 @@ controls:
   binding: circle
   label: LOOK BACK
   glyph: circle
-  x: 0.22
-  y: 0.38
-  size: 0.28
-  height: 0.26
+  x: 0.52
+  y: 0.6
+  size: 0.2
+  height: 0.32
   shape: rect
   accent: coral
 - id: cross
@@ -66,31 +66,31 @@ controls:
   binding: l1
   label: CRS
   glyph: circle
-  x: 0.22
-  y: 0.72
+  x: 0.18
+  y: 0.78
   size: 0.28
   height: 0.28
   shape: rect
   accent: cobalt
-- id: dpad
-  type: dpad
-  binding: dpad
-  label: D-PAD
-  glyph: none
-  x: 0.46
-  y: 0.54
-  size: 0.3
-  height: 0.3
-  shape: cross
-  accent: default
 - id: cross_2
   type: button
   binding: cross
   label: CRS
   glyph: cross
-  x: 0.6
-  y: 0.54
+  x: 0.76
+  y: 0.12
   size: 0.2
   height: 0.2
   shape: circle
   accent: cobalt
+- id: left_stick
+  type: stick
+  binding: left_stick
+  label: L-STK
+  glyph: none
+  x: 0.18
+  y: 0.36
+  size: 0.46
+  height: 0.46
+  shape: circle
+  accent: vermilion
